@@ -296,14 +296,20 @@ def use_static(spec, name, url):
 # card was closed is a new selection
 COUNTRY = alt.selection_point(name="country", fields=["iso3", "n"], on="click", empty=False)
 COUNTRY_DOT = alt.selection_point(name="country_dot", fields=["iso3", "n"], on="click", empty=False)
+# the hover outline lies over the whole hovered country (its fill is transparent, not none), so clicks there land on it
+COUNTRY_LINE = alt.selection_point(name="country_line", fields=["iso3", "n"], on="click", empty=False)
 COUNTRY_HATCH = alt.selection_point(name="country_hatch", fields=["iso3", "n"], on="click", empty=False)
 ARC = alt.selection_point(name="arc", fields=["iso3", "n"], on="click", empty=False)
 BUBBLE = alt.selection_point(name="bubble", fields=["iso3", "n"], on="click", empty=False)
 BUBBLE_LABEL = alt.selection_point(name="bubble_label", fields=["iso3", "n"], on="click", empty=False)
 HOVER = alt.selection_point(name="hover", fields=["iso3"], on="pointerover", clear="pointerout", empty=False)
-MAP_SELECTIONS = {"Regimes": ["country", "country_dot", "country_hatch"],
-                  "Arms flows": ["arc", "country", "country_dot"],
-                  "Arms build-up": ["bubble", "bubble_label", "country", "country_dot"]}
+# the same hover on the layers above the land, one selection per layer (see world_map)
+HOVER_DOT, HOVER_HATCH, HOVER_BUBBLE, HOVER_LABEL, HOVER_LINE = (
+    alt.selection_point(name=f"hover_{k}", fields=["iso3"], on="pointerover", clear="pointerout", empty=False)
+    for k in ("dot", "hatch", "bubble", "label", "line"))
+MAP_SELECTIONS = {"Regimes": ["country", "country_line", "country_dot", "country_hatch"],
+                  "Arms flows": ["arc", "country", "country_line", "country_dot"],
+                  "Arms build-up": ["bubble", "bubble_label", "country", "country_line", "country_dot"]}
 
 
 def map_legend(symbol):
@@ -328,27 +334,36 @@ def map_rows(info, selected, n):
     return land.to_dict("records"), dots.to_dict("records")
 
 
-def world_map(info, selected, n, colour, tooltip, legend_symbol="square", over=(), datasets=None):
+def world_map(info, selected, n, colour, tooltip, legend_symbol="square", over=(), datasets=None, hovers=()):
     """Vega-Lite spec of the map of every mode: land filled by `colour` (on field `fill` or a legend field of `info`), dots of the small states,
     then the layers of the mode in `over` (named datasets in `datasets`)."""
     land_rows, dot_rows = map_rows(info, selected, n)
     paint = {"fill" if isinstance(colour, alt.Fill) else "color": colour}
     shapes = alt.LookupData(alt.NamedData("wm_shapes"), key="iso3")
     # no hover condition on the ~180 shapes (it re-encoded all of them on every move): the hovered country's outline is
-    # a separate one-shape layer on top, filtered by the hover selection; it is stroke only, so it hardly catches the
-    # pointer, and when it does it carries the same country, so the selection stays the same
+    # a separate one-shape layer on top, filtered by the hover selection. The hover selection sits on every layer that
+    # can be under the pointer (stripes, dots, arcs, bubbles, labels and the outline itself), all carrying iso3: on the
+    # land layer alone, moving onto a stripe of the same country counted as leaving it and the outline went off and on.
+    # Vega-Lite allows a point selection on one layer only, so each layer has its own (hover_dot, hover_hatch, ...)
+    # and the outline shows the country of any of them: moving onto a stripe hands the country from one to the next
+    # within the same pointer event.
     land = (alt.Chart(alt.NamedData("wm_land")).transform_lookup(lookup="iso3", from_=shapes, as_="geo")
             .mark_geoshape(cursor="pointer").encode(shape="geo:G", **paint, stroke=alt.Stroke("sc:N", scale=None),
                                                     strokeWidth=alt.StrokeWidth("sw:Q", scale=None), tooltip=tooltip)
             .add_params(COUNTRY, HOVER))
-    outline = (alt.Chart(alt.NamedData("wm_land")).transform_filter(HOVER)
+    shown = HOVER | HOVER_DOT | HOVER_LINE
+    for h in hovers:
+        shown = shown | h
+    outline = (alt.Chart(alt.NamedData("wm_land")).transform_filter(shown)
                .transform_lookup(lookup="iso3", from_=shapes, as_="geo")
-               .mark_geoshape(filled=False, stroke=INK, strokeWidth=1.2).encode(shape="geo:G"))
+               .mark_geoshape(filled=False, stroke=INK, strokeWidth=1.2, cursor="pointer")
+               .encode(shape="geo:G", tooltip=tooltip)  # it covers the country: same tooltip and click as the land
+               .add_params(HOVER_LINE, COUNTRY_LINE).properties(name="wm_outline"))
     dots = (alt.Chart(alt.NamedData("wm_dots")).mark_circle(cursor="pointer", stroke=SURF, strokeWidth=.6)
             .encode(longitude="x:Q", latitude="y:Q", **paint,
                     opacity=alt.Opacity("vis:Q", scale=None),
                     size=alt.condition("datum.vis > 0", alt.value(34), alt.value(190)), tooltip=tooltip)
-            .add_params(COUNTRY_DOT))
+            .add_params(COUNTRY_DOT, HOVER_DOT))
     chart = alt.layer(land, dots, *over, outline).properties(datasets={"wm_land": land_rows, "wm_dots": dot_rows, **(datasets or {})})
     chart = chart.project(type="identity", fit=FRAME).resolve_scale(color="shared")
     spec = (chart.properties(height=MAP_H).configure_view(stroke=None)
@@ -401,8 +416,9 @@ def regimes_map(y, stripes, selected, n):
                      .mark_geoshape(filled=False, stroke=INK, cursor="pointer")
                      .encode(shape="geo:G", opacity=alt.Opacity("op:Q", scale=None), strokeWidth=alt.StrokeWidth("sw:Q", scale=None),
                              tooltip=REG_TIP)
-                     .add_params(COUNTRY_HATCH))
-    return world_map(info, selected, n, colour, REG_TIP, over=[stripes_layer], datasets={"wm_hatch": rows})
+                     .add_params(COUNTRY_HATCH, HOVER_HATCH))
+    return world_map(info, selected, n, colour, REG_TIP, over=[stripes_layer], datasets={"wm_hatch": rows},
+                     hovers=(HOVER_HATCH,))
 
 
 # ---- Arms flows: land tinted by main supplier, curved lines for the largest deliveries
@@ -557,7 +573,7 @@ def buildup_map(y, selected, n):
                .mark_circle(opacity=.9, stroke="#151514", strokeWidth=0.8, cursor="pointer")
                .encode(longitude="x:Q", latitude="y:Q", size=alt.Size("area:Q", scale=None), color=colour,
                        order=alt.Order("v:Q", sort="descending"), tooltip=BLD_TIP)
-               .add_params(BUBBLE))
+               .add_params(BUBBLE, HOVER_BUBBLE))
     # a thin line points home where a bubble had to move (as in the HTML map)
     home = (alt.Chart(alt.NamedData("wm_bubbles")).transform_filter("datum.moved")
             .mark_rule(color=INK2, strokeWidth=.8, opacity=.7)
@@ -567,13 +583,14 @@ def buildup_map(y, selected, n):
     labels = (alt.Chart(alt.NamedData("wm_bubbles")).transform_filter("datum.label != ''")
               .mark_text(color="#111110", fontSize=7, fontWeight=500, cursor="pointer")
               .encode(longitude="x:Q", latitude="y:Q", text="label:N", tooltip=BLD_TIP)
-              .add_params(BUBBLE_LABEL))
+              .add_params(BUBBLE_LABEL, HOVER_LABEL))
     rows = p.to_dict("records") or [{"iso3": "", "n": n, "x": 0.0, "y": 0.0, "hx": 0.0, "hy": 0.0, "moved": False, "v": 0.0,
                                      "r_map": 0.0, "Regime": "No regime data",
                                      "label": "", "Country": "", "Received in 10 years": "", "Imports in the year": "",
                                      "Regime in the year": ""}]
     return world_map(buildup_info(y), selected, n, alt.Fill("fill:N", scale=None), BLD_TIP, "circle",
-                     over=[home, home_dot, bubbles, labels], datasets={"wm_bubbles": rows})
+                     over=[home, home_dot, bubbles, labels], datasets={"wm_bubbles": rows},
+                     hovers=(HOVER_BUBBLE, HOVER_LABEL))
 
 
 BLD_ROW = alt.selection_point(name="bld_row", fields=["iso3", "n"], on="click", empty=False)

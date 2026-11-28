@@ -65,6 +65,12 @@ the Streamlit app.
   - Switching map modes and the automatic stop at the end of Play no longer dim the page.
   - The duplicate "no data" note in Regimes mode was removed.
   - Why: "run it all through and tell me how to remove all flickering if possible and other issues"
+- **Hover outline on the World map no longer flickers:**
+  - **Cause:** the outline layer is drawn with a transparent fill, so it lies over the whole hovered country. The country layer then reported "pointer left", the outline disappeared, the country was under the pointer again, and the outline came back, over and over. Stripes, dots and bubbles had the same effect.
+  - **Fix:** every layer that can be under the pointer (outline, stripes, dots, bubbles, labels) has its own hover selection, and the outline shows the country of any of them.
+  - The outline layer also got the countries' tooltip (it showed raw map data) and its own click selection, so clicking a highlighted country still opens its card.
+  - **Checked frame by frame in the browser:** moving across striped Russia keeps the outline in every frame, and moving across borders switches it directly from country to country in all three modes.
+  - Why: "hovering over countries on the map still flickers the outline, you didnt check thoroughly enough"
 
 ## 2026-11-25 · Real regression results, no more high vs low importers
 

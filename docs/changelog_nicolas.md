@@ -67,10 +67,15 @@ the Streamlit app.
   - Why: "run it all through and tell me how to remove all flickering if possible and other issues"
 - **Hover outline on the World map no longer flickers:**
   - **Cause:** the outline layer is drawn with a transparent fill, so it lies over the whole hovered country. The country layer then reported "pointer left", the outline disappeared, the country was under the pointer again, and the outline came back, over and over. Stripes, dots and bubbles had the same effect.
-  - **Fix:** every layer that can be under the pointer (outline, stripes, dots, bubbles, labels) has its own hover selection, and the outline shows the country of any of them.
-  - The outline layer also got the countries' tooltip (it showed raw map data) and its own click selection, so clicking a highlighted country still opens its card.
-  - **Checked frame by frame in the browser:** moving across striped Russia keeps the outline in every frame, and moving across borders switches it directly from country to country in all three modes.
-  - Why: "hovering over countries on the map still flickers the outline, you didnt check thoroughly enough"
+  - **Fix:** the outline has no fill at all, so the pointer passes through it to the country. Stripes, dots, bubbles and bubble labels each have their own hover selection, and the outline shows the country of any of them, written out with `empty: false` on each.
+  - **A first attempt went wrong:** combining the selections with `|` dropped `empty: false`, and every country was outlined all the time. Reported as "now all countries are alight always, before it was just on hover".
+  - **Checked frame by frame in the browser, counting outlined countries:**
+    - none with the pointer off the map;
+    - exactly one while on a country, steady across striped Russia;
+    - a direct switch from country to country across borders;
+    - the tooltip shows the hovered country;
+    - Play rebuilds no charts.
+  - Why: "hovering over countries on the map still flickers the outline, you didnt check thoroughly enough" and "now all countries are alight always, before it was just on hover"
 
 ## 2026-11-25 · Real regression results, no more high vs low importers
 

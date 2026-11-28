@@ -296,20 +296,18 @@ def use_static(spec, name, url):
 # card was closed is a new selection
 COUNTRY = alt.selection_point(name="country", fields=["iso3", "n"], on="click", empty=False)
 COUNTRY_DOT = alt.selection_point(name="country_dot", fields=["iso3", "n"], on="click", empty=False)
-# the hover outline lies over the whole hovered country (its fill is transparent, not none), so clicks there land on it
-COUNTRY_LINE = alt.selection_point(name="country_line", fields=["iso3", "n"], on="click", empty=False)
 COUNTRY_HATCH = alt.selection_point(name="country_hatch", fields=["iso3", "n"], on="click", empty=False)
 ARC = alt.selection_point(name="arc", fields=["iso3", "n"], on="click", empty=False)
 BUBBLE = alt.selection_point(name="bubble", fields=["iso3", "n"], on="click", empty=False)
 BUBBLE_LABEL = alt.selection_point(name="bubble_label", fields=["iso3", "n"], on="click", empty=False)
 HOVER = alt.selection_point(name="hover", fields=["iso3"], on="pointerover", clear="pointerout", empty=False)
 # the same hover on the layers above the land, one selection per layer (see world_map)
-HOVER_DOT, HOVER_HATCH, HOVER_BUBBLE, HOVER_LABEL, HOVER_LINE = (
+HOVER_DOT, HOVER_HATCH, HOVER_BUBBLE, HOVER_LABEL = (
     alt.selection_point(name=f"hover_{k}", fields=["iso3"], on="pointerover", clear="pointerout", empty=False)
-    for k in ("dot", "hatch", "bubble", "label", "line"))
-MAP_SELECTIONS = {"Regimes": ["country", "country_line", "country_dot", "country_hatch"],
-                  "Arms flows": ["arc", "country", "country_line", "country_dot"],
-                  "Arms build-up": ["bubble", "bubble_label", "country", "country_line", "country_dot"]}
+    for k in ("dot", "hatch", "bubble", "label"))
+MAP_SELECTIONS = {"Regimes": ["country", "country_dot", "country_hatch"],
+                  "Arms flows": ["arc", "country", "country_dot"],
+                  "Arms build-up": ["bubble", "bubble_label", "country", "country_dot"]}
 
 
 def map_legend(symbol):
@@ -351,14 +349,16 @@ def world_map(info, selected, n, colour, tooltip, legend_symbol="square", over=(
             .mark_geoshape(cursor="pointer").encode(shape="geo:G", **paint, stroke=alt.Stroke("sc:N", scale=None),
                                                     strokeWidth=alt.StrokeWidth("sw:Q", scale=None), tooltip=tooltip)
             .add_params(COUNTRY, HOVER))
-    shown = HOVER | HOVER_DOT | HOVER_LINE
-    for h in hovers:
-        shown = shown | h
+    # written out: combined with `|`, Altair drops `empty: false` from some of the selections, and an empty selection
+    # then matches every country (all outlined when nothing is hovered)
+    shown = {"or": [{"param": h.name, "empty": False} for h in (HOVER, HOVER_DOT, *hovers)]}
     outline = (alt.Chart(alt.NamedData("wm_land")).transform_filter(shown)
                .transform_lookup(lookup="iso3", from_=shapes, as_="geo")
-               .mark_geoshape(filled=False, stroke=INK, strokeWidth=1.2, cursor="pointer")
-               .encode(shape="geo:G", tooltip=tooltip)  # it covers the country: same tooltip and click as the land
-               .add_params(HOVER_LINE, COUNTRY_LINE).properties(name="wm_outline"))
+               .mark_geoshape(filled=False, stroke=INK, strokeWidth=1.2)
+               # no fill at all (Vega-Lite's default for an unfilled shape is "transparent", which still catches the
+               # pointer over the whole country: the country below then lost the hover and the outline blinked)
+               .encode(shape="geo:G", fill=alt.value(None))
+               .properties(name="wm_outline"))
     dots = (alt.Chart(alt.NamedData("wm_dots")).mark_circle(cursor="pointer", stroke=SURF, strokeWidth=.6)
             .encode(longitude="x:Q", latitude="y:Q", **paint,
                     opacity=alt.Opacity("vis:Q", scale=None),

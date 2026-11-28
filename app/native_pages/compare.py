@@ -303,7 +303,7 @@ def muted_list(label, isos):
 
 
 def fmt_tiv(v):
-    return "–" if pd.isna(v) else f"{v:,.0f} TIV" if v >= 10 or v == 0 else f"{v:,.1f} TIV"
+    return "–" if pd.isna(v) else f"{v:,.0f} million TIV" if v >= 10 or v == 0 else f"{v:,.1f} million TIV"
 
 
 SHORT = {"United States of America": "United States", "Democratic Republic of the Congo": "DR Congo",
@@ -391,7 +391,7 @@ def sc_axes(ax):
     lo, hi = ax["range"]
     label = " : ".join(f"abs(datum.value - {float(v)!r}) < {float(v) * 1e-6!r} ? '{t}'" for v, t in zip(ax["tickvals"], ax["ticktext"])) + " : ''"
     x = alt.X("x:Q", scale=alt.Scale(type="log", domain=[10 ** lo, 10 ** hi], clamp=True, nice=False),
-              axis=alt.Axis(values=list(ax["tickvals"]), labelExpr=label, title="Arms received in the previous 10 years (TIV, log scale)",
+              axis=alt.Axis(values=list(ax["tickvals"]), labelExpr=label, title="Arms received in the previous 10 years (million TIV, log scale)",
                             titleColor=MUTED, titleFontWeight="normal", grid=True, gridColor=LINE, labelColor=INK2))
     y = alt.Y("democracy_index:Q", scale=alt.Scale(domain=list(ax["y"]), clamp=True, nice=False, zero=False),
               axis=alt.Axis(title="Democracy index", titleColor=MUTED, titleFontWeight="normal", gridColor=LINE, labelColor=INK2,
@@ -400,8 +400,8 @@ def sc_axes(ax):
 
 
 TT = [alt.Tooltip("Country:N"), alt.Tooltip("year:O", title="Year"), alt.Tooltip("democracy_index:Q", title="Democracy index", format=".2f"),
-      alt.Tooltip("Regime:N"), alt.Tooltip("arms_10:Q", title="Arms received in 10 years (TIV)", format=",.0f"),
-      alt.Tooltip("arms_imports_tiv:Q", title="In that year alone (TIV)", format=",.0f"), alt.Tooltip("Conflict:N", title="Armed conflict")]
+      alt.Tooltip("Regime:N"), alt.Tooltip("arms_10:Q", title="Arms received in 10 years (million TIV)", format=",.0f"),
+      alt.Tooltip("arms_imports_tiv:Q", title="In that year alone (million TIV)", format=",.0f"), alt.Tooltip("Conflict:N", title="Armed conflict")]
 PICK = alt.selection_point(name="pick", fields=["year", "iso3"], on="click", empty=False)
 
 
@@ -882,12 +882,12 @@ def supplier_charts(isos, a, b, height):
     for iso in has:
         bars = alt.Chart(g[g["recipient_iso3"] == iso]).mark_rect().encode(
             yr_x("x0", a, b, step=20 if b - a > 50 else 10), x2="x1:Q",
-            y=alt.Y("y0:Q", axis=alt.Axis(tickCount=3, format="~s", **left_title(NAMES[iso] if len(has) > 1 else "Imports, TIV",
+            y=alt.Y("y0:Q", axis=alt.Axis(tickCount=3, format="~s", **left_title(NAMES[iso] if len(has) > 1 else "Imports, million TIV",
                                                                                   COL[iso] if len(has) > 1 else INK2))),
             y2="y1:Q",
             color=alt.Color("Supplier:N", scale=supplier_colour_scale(cmap), legend=None),
             tooltip=[alt.Tooltip("Supplier:N"), alt.Tooltip("year:Q", title="Year", format="d"),
-                     alt.Tooltip("tiv:Q", title="TIV", format=",.1f")])
+                     alt.Tooltip("tiv:Q", title="Million TIV", format=",.1f")])
         ch = alt.layer(bars, year_rule(1.2)).properties(height=height)
         charts.append((iso, vl_finish(ch, timeline=True)))
     return legend, charts
@@ -925,7 +925,7 @@ def supplier_rows(iso, a, b, limit=None):
     if limit and len(rows) > limit:
         rows = rows[:limit]
         df = df[df["row"].isin(rows)]
-    tt = [alt.Tooltip("Supplier:N"), alt.Tooltip("Years:N"), alt.Tooltip("TIV:Q", title="TIV delivered", format=",.1f")]
+    tt = [alt.Tooltip("Supplier:N"), alt.Tooltip("Years:N"), alt.Tooltip("TIV:Q", title="Million TIV delivered", format=",.1f")]
     chart, h = range_rows(df, rows, a, b, alt.Color("col:N", scale=None), tt)
     return chart, h, table
 
@@ -998,7 +998,7 @@ def flows_deck(f, cmap):
     f["width"] = 1 + 7 * np.sqrt(f["tiv"] / vmax)
     f["src"] = f["supplier"].map(lambda s: hex_rgb(flow_colour(s, cmap), 230))
     f["tgt"] = f["supplier"].map(lambda s: hex_rgb(flow_colour(s, cmap), 120))
-    f["label"] = [f"{s_} → {r_}: " + (f"{v:,.1f}" if v < 10 else f"{v:,.0f}") + " TIV"
+    f["label"] = [f"{s_} → {r_}: " + (f"{v:,.1f}" if v < 10 else f"{v:,.0f}") + " million TIV"
                   for s_, r_, v in zip(f["supplier"], f["recipient"], f["tiv"])]  # (also works on an empty year)
     sel_pts = points.loc[[i for i in pd.Index(sel).map(lambda i: nd.HISTORICAL.get(i, i)) if i in points.index]].reset_index()
     arcs = pdk.Layer("ArcLayer", data=f, get_source_position=["s_lon", "s_lat"], get_target_position=["r_lon", "r_lat"],
@@ -1055,7 +1055,7 @@ def sankey_data(isos, y):
     pts = []
     for lid, l in enumerate(links.itertuples()):
         mid = l.ys + (l.yt - l.ys) * smooth
-        tip = f"{l.s} → {l.r}: {l.tiv:,.1f} TIV"
+        tip = f"{l.s} → {l.r}: {l.tiv:,.1f} million TIV"
         pts.append(pd.DataFrame({"lid": lid, "x": t, "lo": mid - l.w / 2, "hi": mid + l.w / 2, "s": l.s, "tip": tip}))
     return nodes, pd.concat(pts)
 
@@ -1070,7 +1070,7 @@ def sankey_chart(isos, y, a, b):
             .encode(text="t:N").properties(height=SK_H))
     nodes = nodes.assign(col=[flow_colour(n, cmap) if s == "s" else INK2 for n, s in zip(nodes["node"], nodes["side"])],
                          x0=np.where(nodes["side"] == "s", -.035, 1.0), x1=np.where(nodes["side"] == "s", 0.0, 1.035),
-                         tip=nodes["node"] + ": " + nodes["tiv"].map(lambda v: f"{v:,.0f}") + " TIV")
+                         tip=nodes["node"] + ": " + nodes["tiv"].map(lambda v: f"{v:,.0f}") + " million TIV")
     bands = bands.assign(col=bands["s"].map(lambda s: flow_colour(s, cmap)))
     xs = alt.Scale(domain=[-.035, 1.035], nice=False, zero=False)
     ys = alt.Scale(domain=[0, SK_H], reverse=True, nice=False, zero=False)
@@ -1198,8 +1198,8 @@ def body():
                              "Country": st.column_config.TextColumn("Country", pinned=True, width="medium"),
                              "Democracy index": st.column_config.ProgressColumn("Democracy index", format="%.2f", min_value=0, max_value=1),
                              "Armed conflict": st.column_config.TextColumn("Armed conflict", width="medium"),
-                             "Arms imports": st.column_config.NumberColumn(f"Imports {y} (TIV)", format="localized"),
-                             "10 years": st.column_config.NumberColumn("10-year total (TIV)", format="localized"),
+                             "Arms imports": st.column_config.NumberColumn(f"Imports {y} (million TIV)", format="localized"),
+                             "10 years": st.column_config.NumberColumn("10-year total (million TIV)", format="localized"),
                          })
 
 
@@ -1219,7 +1219,7 @@ def body():
             h_l, h_r = st.columns([3, 1], vertical_alignment="center")
             with h_l:
                 card_head("Democracy, conflict and arms on one axis",
-                          help="Line: democracy index (0–1, left). Grey bars: arms imports (TIV, right). Shading: war years "
+                          help="Line: democracy index (0–1, left). Grey bars: arms imports (million TIV, right). Shading: war years "
                                "(lighter) and minor conflict. Hover a year for the values and the conflicts."
                                + ("" if single else " The countries shown are the ones followed in the scatter."))
             same = False if single else h_r.toggle("Same arms scale for all", key="cc_same_scale",
@@ -1320,7 +1320,7 @@ def body():
 
     def arms_card():
         with st.container(border=True):
-            card_head("Arms imports" + ("" if single else " and suppliers"), "SIPRI TIV per year, by supplier",
+            card_head("Arms imports" + ("" if single else " and suppliers"), "million TIV per year (SIPRI), by supplier",
                       help=None if single else "Coloured by the largest suppliers of these countries in the period.")
             if not single:
                 note(rows_note)
@@ -1364,7 +1364,7 @@ def body():
             rchart, rheight, table = supplier_rows(who, a, b)
             with head:
                 card_head("Suppliers", f"{len(table)} {'' if single else 'of ' + NAMES[who] + ' '}in this period · "
-                                       "right: total TIV in the period")
+                                       "right: total million TIV in the period")
             fits = len(table) <= ROWS_FIT
             show_all = True if fits else h_r.toggle(f"Show all {len(table)} rows", key="cc_all_sup")
             if not show_all:
@@ -1372,14 +1372,14 @@ def body():
             st.altair_chart(at_year(rchart, y), key="cc_sup_rows", width="stretch")
             with st.expander("Show the numbers", icon=":material/table:"):
                 st.dataframe(table, hide_index=True, height=min(38 + 35 * len(table), 320), alt=f"All arms suppliers of {NAMES[who]} in the period",
-                             column_config={"TIV": st.column_config.NumberColumn("TIV", format="localized"),
+                             column_config={"TIV": st.column_config.NumberColumn("Million TIV", format="localized"),
                                             "Share": st.column_config.ProgressColumn("Share", format="%.1f%%", min_value=0, max_value=100)})
 
     def flows_card():
         with st.container(border=True):
             card_head(f"Arms flows {'of ' + names[0] if single else 'of these countries'} in {y}",
                       f"deliveries to or from {'it' if single else group or 'the selected countries'}",
-                      help="Map: arc width = TIV, colour = supplier, orange dots = the selected countries. Right: who "
+                      help="Map: arc width = million TIV, colour = supplier, orange dots = the selected countries. Right: who "
                            "delivered to whom.")
             f = country_flows(isos, y)
             # the same elements every year, empty or not: an element that comes and goes would make Streamlit mount the
@@ -1388,7 +1388,7 @@ def body():
                 st.caption(f"No deliveries to or from {'this country' if single else 'these countries'} in {y}")
             else:
                 imp, exp = f.loc[f["direction"] == "Import", "tiv"].sum(), f.loc[f["direction"] == "Export", "tiv"].sum()
-                st.caption(f"{imp:,.0f} TIV received · {exp:,.0f} TIV delivered")
+                st.caption(f"{imp:,.0f} million TIV received · {exp:,.0f} million TIV delivered")
             cmap = supplier_colours(isos, a, b)
             map_col, sk_col = st.columns([1.5, 1], gap="medium")
             with map_col:
@@ -1441,8 +1441,8 @@ def body():
             st.dataframe(t, hide_index=True, height=420, alt="Year-by-year numbers of the selected countries",
                          column_config={"year": st.column_config.NumberColumn("Year", format="%d"),
                                         "democracy_index": st.column_config.NumberColumn("Index", format="%.2f"),
-                                        "arms_imports_tiv": st.column_config.NumberColumn("Imports (TIV)", format="%.1f"),
-                                        "arms_10": st.column_config.NumberColumn("10-year total (TIV)", format="localized")})
+                                        "arms_imports_tiv": st.column_config.NumberColumn("Imports (million TIV)", format="%.1f"),
+                                        "arms_10": st.column_config.NumberColumn("10-year total (million TIV)", format="localized")})
 
 
 body()

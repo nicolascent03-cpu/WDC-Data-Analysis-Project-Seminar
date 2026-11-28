@@ -535,7 +535,7 @@ def limits_card():
         a, b = st.columns(2, gap="large")
         a.markdown(
             "- **Associations, not causes.** :gray[Conflict, arms and regimes influence each other.]\n"
-            "- **TIV is not money.** :gray[It measures military capability.]")
+            "- **TIV is not money.** :gray[Arms are in millions of SIPRI trend-indicator values: military capability.]")
         b.markdown(
             "- **Few onsets.** :gray[281 (243 with arms before them): too few to tell groups apart.]\n"
             "- **Historical states.** :gray[Counted under a successor's code, as in V-Dem.]")

@@ -31,7 +31,7 @@ function cardHtml(f, closable) {
       (p.other > 0.5 ? row(p.n > 0 && !p.lumped ? "other (" + p.n + ")" : "other", p.other, "var(--s-oth)") : "") + "</ul>";
   };
   const sec = (lab, p, kind, note) => '<div class="fc-sec"><div class="fc-sh"><span>' + lab + '</span><b>' +
-    (p.total > 0 ? fmt(p.total) + " TIV" : "none recorded") + "</b></div>" + (note ? '<p class="fc-note">' + note + "</p>" : "") + bars(p, kind) + "</div>";
+    (p.total > 0 ? fmt(p.total) + " million TIV" : "none recorded") + "</b></div>" + (note ? '<p class="fc-note">' + note + "</p>" : "") + bars(p, kind) + "</div>";
   let h = '<div class="fc-h"><div><h4>' + esc(f.name) + " <span>" + y + "</span></h4><p>" + esc(f.regime) + "</p></div>" +
     (closable ? '<button class="fc-x" type="button" aria-label="Close country card" title="Close">×</button>' : "") + "</div>";
   if (!f.imp.total && !f.exp.total) h += '<p class="fc-empty">No major arms deliveries in ' + y + ".</p>";
@@ -252,10 +252,10 @@ function create(parentElement) {
     if (!x) return null;
     if (x.kind === "link") {
       const a = ch.S[x.l.si], b = ch.R[x.l.ri];
-      return "<b>" + esc(a.name) + " → " + esc(b.name) + "</b>" + y + "<span>" + fmt(x.l.v) + " TIV, " + pct(x.l.share) + " of the year</span>";
+      return "<b>" + esc(a.name) + " → " + esc(b.name) + "</b>" + y + "<span>" + fmt(x.l.v) + " million TIV, " + pct(x.l.share) + " of the year</span>";
     }
     const n = x.n;
-    return "<b>" + esc(n.name) + "</b>" + y + "<span>" + fmt(n.v) + " TIV, " + pct(n.share) + " of the year" +
+    return "<b>" + esc(n.name) + "</b>" + y + "<span>" + fmt(n.v) + " million TIV, " + pct(n.share) + " of the year" +
       (n.note ? "<br>" + esc(n.note) : "") + (n.card ? "<br>Click to pin its card" : "") + "</span>";
   }
   function moveTip(ev) {

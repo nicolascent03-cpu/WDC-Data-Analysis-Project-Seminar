@@ -14,6 +14,7 @@ import re
 
 import altair as alt
 import numpy as np
+import pydeck as pdk
 import pandas as pd
 import streamlit as st
 
@@ -34,11 +35,12 @@ MAP_H = 300           # nominal map height (bubble sizes, side panel); the drawn
 SIDE_H = MAP_H + 40   # side panel: as tall as the map plus its badge line
 MAP_MAX_H = 560       # the map never gets taller than this on very wide screens
 COMPARE = "native_pages/compare.py"
-TIV_NOTE = ("SIPRI trend-indicator values (TIV) measure military capability transferred, not money. "
+TIV_NOTE = ("All arms figures are SIPRI trend-indicator values (TIV) in millions: they measure military capability "
+            "transferred, not money. "
             "Historical states are drawn at today's borders (Soviet Union at Russia).")
 NOTES = {
     "Regimes": "Dots: small states.",
-    "Arms flows": "Line width: TIV delivered. Country tint: main supplier, last 5 years.",
+    "Arms flows": "Line width: million TIV delivered. Country tint: main supplier, last 5 years.",
     "Arms build-up": "Colour: regime. A thin line points home where a bubble had to move.",
 }
 
@@ -398,7 +400,7 @@ def regime_info(y):
         c = 0 if pd.isna(r["max_intensity"]) else int(r["max_intensity"])
         idx = "" if pd.isna(r["democracy_index"]) else f"{round(float(r['democracy_index']) + 1e-9, 2):.2f}"
         arms = 0 if pd.isna(r["arms_imports_tiv"]) else float(r["arms_imports_tiv"])
-        rows[iso] = [f"{name} · {y}", REG_LABELS[int(r["regime_type"])], idx, CONFLICT[c], f"{fmt(arms)} TIV", c]
+        rows[iso] = [f"{name} · {y}", REG_LABELS[int(r["regime_type"])], idx, CONFLICT[c], f"{fmt(arms)} million TIV", c]
     return pd.DataFrame.from_dict(rows, orient="index",
                                   columns=["Country", "Regime", "Democracy index", "Armed conflict", "Arms imports", "c"])
 
@@ -423,7 +425,7 @@ def regimes_map(y, stripes, selected, n):
 
 # ---- Arms flows: land tinted by main supplier, curved lines for the largest deliveries
 FLOW_TIP = [alt.Tooltip("Country:N"), alt.Tooltip("Imports:N"), alt.Tooltip("Exports:N")]
-ARC_TIP = [alt.Tooltip("Delivery:N"), alt.Tooltip("TIV:N")]
+ARC_TIP = [alt.Tooltip("Delivery:N"), alt.Tooltip("TIV:N", title="Delivered")]
 SUP_LABELS = SUP_ORDER[:-1] + ["Other suppliers"]
 
 
@@ -455,8 +457,8 @@ def flow_info(y, tint):
         exp = named[named["supplier_iso3"] == iso].groupby("recipient")["tiv"].sum()
         fill = mix(nd.supplier_colour(main[iso])) if iso in main else (NODATA if iso in RINGS else "#78746c")
         rows[iso] = [f"{NAMES.get(iso, iso)} · {y}", fill,
-                     f"{fmt(imp.sum())} TIV" + (f" ({top3(imp)})" if imp.sum() else ""),
-                     f"{fmt(exp.sum())} TIV" + (f" ({top3(exp)})" if exp.sum() else "")]
+                     f"{fmt(imp.sum())} million TIV" + (f" ({top3(imp)})" if imp.sum() else ""),
+                     f"{fmt(exp.sum())} million TIV" + (f" ({top3(exp)})" if exp.sum() else "")]
     return pd.DataFrame.from_dict(rows, orient="index", columns=["Country", "fill", "Imports", "Exports"])
 
 
@@ -478,7 +480,7 @@ def arc_rows(y, top_n, highlight, n):
         common = {"arc": k, "Supplier": r.supplier if r.supplier in nd.SUPPLIER_COLOURS else "Other suppliers",
                   "iso3": nd.HISTORICAL.get(r.recipient_iso3, r.recipient_iso3), "n": n,
                   "width": round(.8 + 6 * min(1.0, r.tiv / vmax), 2), "op": .85 if lit else .07,
-                  "Delivery": f"{r.supplier} → {r.recipient}", "TIV": f"{fmt(r.tiv)} TIV in {y}"}
+                  "Delivery": f"{r.supplier} → {r.recipient}", "TIV": f"{fmt(r.tiv)} million TIV in {y}"}
         rows += [{**common, "t": j, "x": round(float(p[0]), 1), "y": round(float(p[1]), 1)} for j, p in enumerate(pts)]
     return rows or [{"arc": -1, "Supplier": "Other suppliers", "iso3": "", "n": n, "width": 0.0, "op": 0.0, "Delivery": "",
                      "TIV": "", "t": 0, "x": 0.0, "y": 0.0}]
@@ -517,8 +519,8 @@ def buildup_points(y):
     p["Country"] = [f"{NAMES.get(i, i)} · 10 years to {y}" for i in p.index]
     p["Regime"] = [REG_LABELS[int(k)] if pd.notna(k) else "No regime data" for k in r]
     p["Regime in the year"] = [REG_LABELS[int(k)] if pd.notna(k) else f"No V-Dem data for {y}" for k in r]
-    p["Received in 10 years"] = [f"{fmt(x)} TIV" for x in p["v"]]
-    p["Imports in the year"] = [f"{fmt(float(imp.get(i, 0) or 0))} TIV in {y}" for i in p.index]
+    p["Received in 10 years"] = [f"{fmt(x)} million TIV" for x in p["v"]]
+    p["Imports in the year"] = [f"{fmt(float(imp.get(i, 0) or 0))} million TIV in {y}" for i in p.index]
     p = p.sort_values("v", ascending=False).reset_index(drop=True)
     p["label"] = np.where((d.reindex(p["iso3"]).values > 26) & (np.arange(len(p)) < 14), p["iso3"], "")
     return p
@@ -559,7 +561,7 @@ def buildup_info(y):
     isos = list(dict.fromkeys(SHAPED + DOTS))
     return pd.DataFrame({"Country": [f"{NAMES.get(i, i)} · 10 years to {y}" for i in isos],
                          "fill": [NODATA if i in RINGS else "#78746c" for i in isos],
-                         "Received in 10 years": [f"{fmt(float(v.get(i, 0) or 0))} TIV" for i in isos],
+                         "Received in 10 years": [f"{fmt(float(v.get(i, 0) or 0))} million TIV" for i in isos],
                          "Imports in the year": "", "Regime in the year": ""}, index=isos)
 
 
@@ -593,6 +595,88 @@ def buildup_map(y, selected, n):
                      hovers=(HOVER_BUBBLE, HOVER_LABEL))
 
 
+# ------------------------------------------------------------------ zoom window: the same map in deck.gl
+# Vega-Lite cannot zoom a map drawn with a projection, and Streamlit's fullscreen button only enlarges the same chart. The
+# "Zoom" button opens the map of the current mode and year in a large window drawn with deck.gl, whose flat
+# (orthographic) view zooms and pans natively: the same shapes in the same 960 × 423 map pixels, the same colours and
+# the same tooltip texts as the Vega map.
+def _rgba(h, a=255):
+    return _rgb(h) + [int(a)]
+
+
+def zoom_deck(y, mode, stripes, top_n, tint, highlight):
+    if mode == "Regimes":
+        info = regime_info(y)
+        col = dict(zip(BLD_DOMAIN, REG_COLS + [NODATA]))
+        fill = {i: col.get(r, NODATA) for i, r in info["Regime"].items()}
+        tip = {i: "\n".join(x for x in (r["Country"], r["Regime"], f"Democracy index {r['Democracy index']}"
+                                          if r["Democracy index"] else "", r["Armed conflict"], r["Arms imports"]) if x)
+               for i, r in info.iterrows()}
+    elif mode == "Arms flows":
+        info = flow_info(y, tint)
+        fill = info["fill"].to_dict()
+        tip = {i: f"{r['Country']}\nImports: {r['Imports']}\nExports: {r['Exports']}" for i, r in info.iterrows()}
+    else:
+        info = buildup_info(y)
+        fill = info["fill"].to_dict()
+        tip = {i: f"{r['Country']}\nReceived: {r['Received in 10 years']}" for i, r in info.iterrows()}
+    feats = [{**f, "properties": {"fill": _rgba(fill.get(f["iso3"], NODATA)), "tip": tip.get(f["iso3"], f["iso3"])}}
+             for f in shape_features()]
+    layers = [pdk.Layer("GeoJsonLayer", data=feats, filled=True, stroked=True,
+                        get_fill_color="properties.fill", get_line_color=_rgba(SURF), line_width_units=pdk.types.String("pixels"),
+                        get_line_width=0.6, pickable=True, auto_highlight=True, highlight_color=[240, 239, 236, 70])]
+    if mode == "Regimes" and stripes:
+        striped = {f"{i}:{'war' if c == 2 else 'minor'}": c for i, c in info["c"].items()
+                   if c > 0 and info.at[i, "Regime"] != "No regime data"}
+        lines = [{**f, "properties": {"op": 240 if striped[f["key"]] == 2 else 150, "w": 1.1 if striped[f["key"]] == 2 else .8}}
+                 for f in hatch_features() if f["key"] in striped]
+        layers.append(pdk.Layer("GeoJsonLayer", data=lines, filled=False, stroked=True,
+                                get_line_color="[240, 239, 236, properties.op]", line_width_units=pdk.types.String("pixels"),
+                                get_line_width="properties.w"))
+    if mode == "Arms flows":
+        a = pd.DataFrame(arc_rows(y, top_n, highlight, 0))
+        a = a[a["arc"] >= 0]
+        cols = {k: nd.supplier_colour(k) for k in SUP_ORDER[:-1]}
+        paths = [{"path": g.sort_values("t")[["x", "y"]].values.tolist(), "w": float(g["width"].iloc[0]),
+                  "col": _rgba(cols.get(g["Supplier"].iloc[0], nd.OTHER_COLOUR), 230 * float(g["op"].iloc[0])),
+                  "tip": f"{g['Delivery'].iloc[0]}\n{g['TIV'].iloc[0]}"} for _, g in a.groupby("arc")]
+        layers.append(pdk.Layer("PathLayer", data=paths, get_path="path", get_color="col",
+                                get_width="w", width_units=pdk.types.String("pixels"), cap_rounded=True, pickable=True))
+    if mode == "Arms build-up":
+        b = buildup_points(y)
+        col = dict(zip(BLD_DOMAIN, REG_COLS + [NO_REG]))
+        bub = [{"position": [float(r["x"]), float(r["y"])], "r": float(r["r_map"]),
+                "col": _rgba(col.get(r.get("Regime"), NO_REG), 230),
+                "tip": f"{r.get('Country', '')}\nReceived: {r.get('Received in 10 years', '')}"}
+               for r in b.sort_values("v", ascending=False).to_dict("records")]
+        layers.append(pdk.Layer("ScatterplotLayer", data=bub, get_position="position",
+                                get_radius="r", radius_units=pdk.types.String("common"), get_fill_color="col", stroked=True,
+                                get_line_color=[21, 21, 20, 255], line_width_min_pixels=0.8, pickable=True))
+    dots = [{"position": [float(PX.loc[i, "x"]), float(PX.loc[i, "y"])], "col": _rgba(fill.get(i, NODATA)),
+             "tip": tip.get(i, i)} for i in DOTS if i in PX.index and i not in RINGS]
+    layers.append(pdk.Layer("ScatterplotLayer", data=dots, get_position="position", get_radius=2.2,
+                            radius_units=pdk.types.String("pixels"), get_fill_color="col", stroked=True, get_line_color=_rgba(SURF),
+                            line_width_min_pixels=0.6, pickable=True))
+    view = pdk.View(type="OrthographicView", controller=True)
+    return pdk.Deck(layers=layers, views=[view], map_provider=None, map_style=None,
+                    initial_view_state=pdk.ViewState(target=[W_PX / 2, H_PX / 2, 0], zoom=0, min_zoom=-1, max_zoom=6),
+                    tooltip={"text": "{tip}"}, parameters={"clearColor": [0.07, 0.07, 0.06, 1]})
+
+
+@st.dialog("Zoom into the map", width="large")
+def zoom_dialog(y, mode, stripes, top_n, tint, highlight):
+    st.markdown(f"**{TITLES[mode]} in {y}**")
+    st.caption("Scroll or pinch to zoom, drag to move. Hover a country for its numbers.")
+    st.pydeck_chart(zoom_deck(y, mode, stripes, top_n, tint, highlight), height=560, key="wm_zoom_deck")
+
+
+def open_zoom():
+    """The Zoom button: stop Play and open the zoom window on the next full run (dialogs open outside the map card)."""
+    ss["playing"] = False
+    ss["_wm_zoom"] = True
+    ss["_wm_full"] = True
+
+
 BLD_ROW = alt.selection_point(name="bld_row", fields=["iso3", "n"], on="click", empty=False)
 BLD_ROW_HOVER = alt.selection_point(name="bld_row_hover", fields=["k"], on="pointerover", clear="pointerout", empty=False)
 
@@ -609,7 +693,7 @@ def buildup_top(y, n):
                       "n": n})
     d["val"] = [fmt(x) for x in d["v"]]
     d["Country"] = [f"{nm} · {y - 9}–{y}" for nm in d["name"]]
-    d["Received"] = [f"{fmt(x)} TIV of major arms" for x in d["v"]]
+    d["Received"] = [f"{fmt(x)} million TIV of major arms" for x in d["v"]]
     d["Regime in the year"] = [f"{r} in {y}" if r != "No regime data" else f"No V-Dem data in {y}" for r in d["Regime"]]
     d["vmax"] = float(top.max())
     yk = alt.Y("k:O", axis=None, scale=alt.Scale(domain=list(range(10)), paddingInner=0, paddingOuter=0))
@@ -647,7 +731,7 @@ def supplier_top(y):
                       "v": top.values, "col": [nd.supplier_colour(s) for s in top.index]})
     d["val"] = [fmt(x) for x in d["v"]]
     d["Supplier"] = [f"{s} · {y}" for s in d["name"]]
-    d["Delivered"] = [f"{fmt(x)} TIV ({pct(x, tot)} of the year's total)" for x in d["v"]]
+    d["Delivered"] = [f"{fmt(x)} million TIV ({pct(x, tot)} of the year's total)" for x in d["v"]]
     d["vmax"] = float(top.max())
     yk = alt.Y("k:O", axis=None, scale=alt.Scale(domain=list(range(10)), paddingInner=0, paddingOuter=0))
     xs = alt.Scale(domain=[0, float(top.max())], nice=False, zero=True,
@@ -789,7 +873,15 @@ def river(series, colours, y, unit, label, share=False, key=None, height=155):
     ussr_note = alt.Chart(marks[marks["kind"] == "ussr"]).mark_text(text="Soviet Union ends (1991)", color=INK2, fontSize=7.7,
                                                                     align="left", baseline="top", dx=4, dy=2).encode(
         x="year:Q", y=alt.value(0))
-    layers = [area, band_names, ussr, ussr_note, now, cols]
+    # the hovered year, written at the bottom of the river with a thin line, so the pointer's year is always visible
+    hovered = {"param": "year_hover", "empty": False}
+    hover_rule = (alt.Chart(tips).transform_filter(hovered)
+                  .mark_rule(color=INK2, strokeWidth=1, strokeDash=[2, 2]).encode(x="year:Q"))
+    hover_year = (alt.Chart(tips).transform_filter(hovered)
+                  .mark_text(color=INK, fontSize=9.8, fontWeight="bold", font="IBM Plex Mono, ui-monospace, monospace",
+                             baseline="bottom", dy=-3, align="center")
+                  .encode(x="year:Q", y=alt.value(ph), text=alt.Text("year:Q", format="d")))
+    layers = [area, band_names, ussr, ussr_note, now, hover_rule, hover_year, cols]
     align = "left" if y < Y0 + 12 else "right" if y > Y1 - 12 else "center"
     layers.append(alt.Chart(marks[marks["kind"] == "now"]).mark_text(text=label, color=INK, fontSize=8.4, font="IBM Plex Mono, ui-monospace, monospace",
                                                                       fontWeight="bold", baseline="bottom", dy=-4, align=align)
@@ -836,20 +928,20 @@ def country_card(iso, y):
     exp = f[(f["supplier_iso3"] == iso)].groupby("recipient_iso3")["tiv"].sum().sort_values(ascending=False)
     a, b = st.columns(2)
     if mode == "Arms build-up":
-        a.metric("Received in 10 years", fmt(nd.arms_rolling_hosted().loc[y].get(iso, 0)), help=f"TIV of major arms received {y - 9}–{y}")
-        b.metric(f"Imports {y}", fmt(imp_total), help="TIV")
+        a.metric("Received in 10 years (million TIV)", fmt(nd.arms_rolling_hosted().loc[y].get(iso, 0)), help=f"Major arms received {y - 9}–{y}, in million TIV (SIPRI trend-indicator values)")
+        b.metric(f"Imports {y} (million TIV)", fmt(imp_total), help="Major arms received in the year, in million TIV (SIPRI trend-indicator values)")
     else:
-        a.metric(f"Imports {y}", fmt(imp_total), help="TIV of major arms received")
-        b.metric(f"Exports {y}", fmt(exp.sum()), help="TIV of major arms delivered")
+        a.metric(f"Imports {y} (million TIV)", fmt(imp_total), help="Major arms received in the year, in million TIV (SIPRI trend-indicator values)")
+        b.metric(f"Exports {y} (million TIV)", fmt(exp.sum()), help="Major arms delivered in the year, in million TIV (SIPRI trend-indicator values)")
 
     if len(imp):
         t = pd.DataFrame({"Main suppliers": imp.index, "TIV": imp.values}).head(3)
         st.dataframe(t, hide_index=True, height=35 * len(t) + 38, column_config={
-            "TIV": st.column_config.ProgressColumn("TIV", format="%.0f", min_value=0, max_value=float(imp.max()))})
+            "TIV": st.column_config.ProgressColumn("Million TIV", format="%.0f", min_value=0, max_value=float(imp.max()))})
     else:
         st.caption(f"No major arms imports in {y}.")
     if len(exp):
-        st.caption("Main recipients: " + ", ".join(f"{NAMES.get(i, i)} {fmt(v)}" for i, v in exp.head(3).items())
+        st.caption("Main recipients (million TIV): " + ", ".join(f"{NAMES.get(i, i)} {fmt(v)}" for i, v in exp.head(3).items())
                    + (f" and {len(exp) - 3} more" if len(exp) > 3 else ""))
 
 
@@ -920,6 +1012,8 @@ def map_card():
         with modes.container(horizontal=True, horizontal_alignment="right"):
             st.segmented_control("Map shows", MODES, key="wm_mode", required=True, on_change=full_rerun,
                                  label_visibility="collapsed")
+            st.button("Zoom", icon=":material/zoom_in:", key="wm_zoom_btn", on_click=open_zoom,
+                      help="Open this map in a large window where you can zoom and move around")
         # the year bar, pinned to the bottom of the screen (st.bottom): Play, speed, year and period; the slider follows Play
         with year_bar:
             with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
@@ -956,7 +1050,7 @@ def map_card():
                 f = year_flows(y)
                 drawn = f[f["drawable"]].head(top_n)
                 badge = ("No deliveries in " + str(y) if f.empty else
-                         f"Top {len(drawn)} of {len(f):,} deliveries shown ({pct(drawn['tiv'].sum(), f['tiv'].sum())} of this year's TIV)")
+                         f"Top {len(drawn)} of {len(f):,} deliveries shown ({pct(drawn['tiv'].sum(), f['tiv'].sum())} of this year's million TIV)")
             else:
                 chart = buildup_map(y, card_iso, n)
                 badge = f"Bubble area: major arms received {y - 9}–{y} (same scale for all years)"
@@ -978,7 +1072,7 @@ def map_card():
                 if card_iso is not None:
                     country_card(card_iso, y)
                 elif mode == "Arms flows":
-                    side_header(f"Largest suppliers in {y}", "TIV delivered in the year")
+                    side_header(f"Largest suppliers in {y}", "Million TIV delivered in the year")
                     top_sup = supplier_top(y)
                     if top_sup is None:
                         st.info(f"No deliveries in {y}.", icon=":material/info:")
@@ -994,7 +1088,7 @@ def map_card():
                     stat(a, "with armed conflict", int(g["conflict_active"].sum()))
                     stat(b, "of them at war", int((g["max_intensity"] == 2).sum()))
                 else:
-                    side_header(f"Largest build-ups, {y - 9}–{y}", "TIV received in 10 years")
+                    side_header(f"Largest build-ups, {y - 9}–{y}", "Million TIV received in 10 years")
                     v = nd.arms_rolling_hosted().loc[y]
                     top = v[v > 0].nlargest(10)
                     ss["_wm_bld_top"] = list(top.index)
@@ -1017,12 +1111,12 @@ def map_card():
             elif mode == "Arms flows":
                 sup = supplier_river()
                 river({("Other suppliers" if k == "Other" else k): sup.get(k, pd.Series(0, index=sup.index)) for k in SUP_ORDER},
-                      [nd.supplier_colour(k) for k in SUP_ORDER], y, "TIV", f"{y} · {fmt(sup.loc[y].sum())} TIV", share=share,
+                      [nd.supplier_colour(k) for k in SUP_ORDER], y, "million TIV", f"{y} · {fmt(sup.loc[y].sum())} million TIV", share=share,
                       key="riv_sup")
             else:
                 b = nd.buildup_rows()
-                river({**{REG_LABELS[i]: b[i] for i in range(4)}, "No regime data": b[4]}, REG_COLS + ["#5b5850"], y, "TIV, 10 years",
-                      f"{y} · {fmt(b.loc[y].sum())} TIV received {y - 9}–{y}", key="riv_bld")
+                river({**{REG_LABELS[i]: b[i] for i in range(4)}, "No regime data": b[4]}, REG_COLS + ["#5b5850"], y, "million TIV, 10 years",
+                      f"{y} · {fmt(b.loc[y].sum())} million TIV received {y - 9}–{y}", key="riv_bld")
 
         # numbers of the year
         m = st.columns(4)
@@ -1030,16 +1124,16 @@ def map_card():
             f = flows[(flows["year"] == y) & (flows["tiv"] > 0)]
             ts = f[~f["supplier"].map(nd.is_non_state)].groupby("supplier")["tiv"].sum()
             tr = f.groupby("recipient_iso3")["tiv"].sum()
-            stat(m[0], "TIV delivered", fmt(f["tiv"].sum()))
+            stat(m[0], "million TIV delivered", fmt(f["tiv"].sum()))
             stat(m[1], "transfers (supplier to recipient)", fmt(len(f)))
-            stat(m[2], f"top supplier ({fmt(ts.max())} TIV)" if len(ts) else "top supplier", ts.idxmax() if len(ts) else "–")
-            stat(m[3], f"top recipient ({fmt(tr.max())} TIV)" if len(tr) else "top recipient",
+            stat(m[2], f"top supplier ({fmt(ts.max())} million TIV)" if len(ts) else "top supplier", ts.idxmax() if len(ts) else "–")
+            stat(m[3], f"top recipient ({fmt(tr.max())} million TIV)" if len(tr) else "top recipient",
                  NAMES.get(tr.idxmax(), tr.idxmax()) if len(tr) else "–")
         elif mode == "Arms build-up":
             row = nd.buildup_rows().loc[y]
             tot = row.sum()
             v = nd.arms_rolling_hosted().loc[y]
-            stat(m[0], f"TIV received worldwide, {y - 9}–{y}", fmt(tot))
+            stat(m[0], f"million TIV received worldwide, {y - 9}–{y}", fmt(tot))
             stat(m[1], "countries that received major arms", int((v > 0).sum()))
             stat(m[2], f"went to democracies (regime in {y})", pct(row[2] + row[3], tot))
             stat(m[3], f"went to autocracies (regime in {y})", pct(row[0] + row[1], tot))
@@ -1049,8 +1143,8 @@ def map_card():
             has_top = len(top) and top["arms_imports_tiv"].iloc[0] > 0
             stat(m[0], "democracies", int(rc.get(2, 0) + rc.get(3, 0)))
             stat(m[1], "autocracies", int(rc.get(0, 0) + rc.get(1, 0)))
-            stat(m[2], "TIV of major arms imported", fmt(g["arms_imports_tiv"].sum()))
-            stat(m[3], f"largest importer ({fmt(top['arms_imports_tiv'].iloc[0])} TIV)" if has_top else "largest importer",
+            stat(m[2], "million TIV of major arms imported", fmt(g["arms_imports_tiv"].sum()))
+            stat(m[3], f"largest importer ({fmt(top['arms_imports_tiv'].iloc[0])} million TIV)" if has_top else "largest importer",
                  top["country_name"].iloc[0] if has_top else "–")
 
         st.caption(NOTES[mode])
@@ -1070,7 +1164,7 @@ def numbers(y):
         tot = f["tiv"].sum()
         st.dataframe(pd.DataFrame({"Supplier": f["supplier"], "Recipient": f["recipient"], "TIV": f["tiv"],
                                    f"Share of {y}": f["tiv"] / tot * 100}), hide_index=True, height=280, column_config={
-            "TIV": st.column_config.NumberColumn(format="%,.1f"),
+            "TIV": st.column_config.NumberColumn("Million TIV", format="%,.1f"),
             f"Share of {y}": st.column_config.NumberColumn(format="%.1f%%")})
     elif mode == "Arms build-up":
         v = nd.arms_rolling_hosted().loc[y]
@@ -1081,8 +1175,8 @@ def numbers(y):
         reg = nd.regime_grid().loc[y]
         st.dataframe(pd.DataFrame({"#": range(1, len(top) + 1), "Country": [NAMES.get(i, i) for i in top.index],
                                    f"Regime in {y}": [REG_LABELS[int(reg[i])] if pd.notna(reg.get(i)) else "No data" for i in top.index],
-                                   f"TIV {y - 9}–{y}": top.values}), hide_index=True, height=280,
-                     column_config={f"TIV {y - 9}–{y}": st.column_config.NumberColumn(format="%,.0f")})
+                                   f"Million TIV {y - 9}–{y}": top.values}), hide_index=True, height=280,
+                     column_config={f"Million TIV {y - 9}–{y}": st.column_config.NumberColumn(format="%,.0f")})
     else:
         rc = regime_counts().loc[y]
         tot = rc.sum()
@@ -1097,6 +1191,8 @@ st.caption("Regimes (V-Dem), armed conflicts (UCDP) and arms transfers (SIPRI), 
            "country for its card.")
 year_bar = st.bottom.container()  # filled by the map card, so Play and the year stay in view while scrolling
 map_card()
+if ss.pop("_wm_zoom", False):
+    zoom_dialog(ss["year"], mode, show_conflict, top_n, tint, highlight)
 
 
 # ------------------------------------------------------------------ main finding: the A1 regression of notebook 08
@@ -1154,8 +1250,8 @@ with link:
 for col, (title, text) in zip(st.columns(3, gap="large"), [
     ("UCDP/PRIO Armed Conflict v26.1", "Conflicts with at least 25 battle deaths in a year. Type and intensity per conflict-year."),
     ("V-Dem v16 (Core)", "Electoral democracy index from 0 to 1 and the four-category Regimes of the World classification."),
-    ("SIPRI Arms Transfers", "Deliveries of major conventional arms in trend-indicator values (TIV). TIV measures military "
-                             "capability, not price."),
+    ("SIPRI Arms Transfers", "Deliveries of major conventional arms in trend-indicator values (TIV), counted in millions. TIV "
+                             "measures military capability, not price."),
 ]):
     col.markdown(f"**{title}**")
     col.caption(text)

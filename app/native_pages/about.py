@@ -74,7 +74,7 @@ TERMS = [
      "SIPRI", "It is based on the known production cost of a core set of weapons. Use it to compare volumes and "
      "trends, not prices."),
     ("Arms imports", "Arms transfers",
-     "The TIV a country received in a year. Years without a recorded delivery count as 0.", "SIPRI, our panel",
+     "The arms a country received in a year, in million TIV. Years without a recorded delivery count as 0.", "SIPRI, our panel",
      "Deliveries are counted in the year they arrive."),
     ("Supplier / recipient", "Arms transfers",
      "The country that delivers / receives the weapons (rarely an organisation or armed group).", "SIPRI", ""),
@@ -156,8 +156,8 @@ FAQ = [
      ["about"], ["Country-year panel"]),
     ("data", "Why is TIV not in dollars?",
      "TIV measures military capability transferred, not the price paid.",
-     ["It is based on production costs of comparable weapons.",
-      "Prices of real deals vary a lot (discounts, aid, credit).",
+     ["All arms figures on this site are in millions of TIV (\"71\" = 71 million TIV).",
+      "TIV is based on production costs of comparable weapons; prices of real deals vary a lot (discounts, aid, credit).",
       "So TIV is better for comparing volumes over time and between countries."],
      [], ["TIV (trend-indicator value)"]),
     ("data", "What counts as a war?",
@@ -409,7 +409,7 @@ with t_about:
     with st.container(border=True):
         st.subheader("Caveats", anchor=False)
         st.markdown(
-            "- TIV measures military capability transferred, not price.\n"
+            "- TIV (in millions) measures military capability transferred, not price.\n"
             "- UCDP counts a conflict from 25 battle deaths a year.\n"
             "- V-Dem scores are expert ratings: small yearly changes mean little.\n"
             "- The map uses today's borders; some states appear under a successor's code, as in V-Dem (Russia for the "
@@ -420,7 +420,7 @@ with t_about:
          "conflict-year.", "[ucdp.uu.se](https://ucdp.uu.se)"),
         ("V-Dem v16 (Core)", "Electoral democracy index from 0 to 1 and the four-category Regimes of the World "
          "classification.", "[v-dem.net](https://www.v-dem.net)"),
-        ("SIPRI Arms Transfers", "Deliveries of major conventional arms in trend-indicator values (TIV), 1950 to 2025. "
+        ("SIPRI Arms Transfers", "Deliveries of major conventional arms in trend-indicator values (TIV, millions), 1950 to 2025. "
          "TIV measures military capability, not price.", "[sipri.org](https://www.sipri.org/databases/armstransfers)"),
     ]):
         with col:

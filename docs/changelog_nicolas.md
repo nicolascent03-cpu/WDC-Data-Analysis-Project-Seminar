@@ -22,6 +22,19 @@ the Streamlit app.
 
 **Why:** "im not able to zoom in on any of the three maps inside the map, only on the page itself. i want that active once you go fullscreen mod" and "zoom doesnt work on any map and back goes back in the background but doesnt close the full screen map".
 
+**Later the same day: no more fade when the map loads**
+- **The fade had two causes.** Both are fixed with no new HTML or CSS:
+  - **Charts drawn anew:** the map, the side bars and the river were built as a new chart on every year step. Their spec changed with the year, through a year in the screen-reader label, a year in a text, a scale maximum, or Altair's generated data names. A new chart is blank for a moment and then drawn. Now every spec stays the same from year to year and only its data changes, so Streamlit keeps the chart and swaps the data.
+  - **Streamlit's stale fade:** during a rerun Streamlit fades everything not yet redrawn, starting after 0.5 s. Some runs took up to 1.3 s (a year not seen before, or the first switch to a mode).
+- **Faster runs:**
+  - Each chart's spec is built once and reused (`steady()`).
+  - The map's data per country and the arcs are computed in one step instead of one per country.
+  - The other modes' specs are prepared after the first page load.
+  - A rerun now takes about 0.1–0.3 s.
+- **Tested in the browser:** Play in all three modes, every mode switch, the Amount/Share switch, clicks on a country, the river and the build-up list, the hover outline and zoom. No chart is drawn anew during Play, and nothing stays faded long enough to show.
+
+**Why:** "theres like a fade in after every load of the map, i still consider this annoying flickering and it has to go away!!!!"
+
 ## 2026-11-28 · App on Yair's finished notebook 08, ready to deploy
 
 **What changed:**

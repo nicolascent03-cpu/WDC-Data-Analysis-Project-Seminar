@@ -20,6 +20,7 @@ import streamlit as st
 import native_data as nd
 import native_results as nr
 from native_components.chord import chord_ring
+from native_components.chord import data as chord_data
 
 Y0, Y1 = 1950, 2025
 BG = "rgba(0,0,0,0)"
@@ -1224,13 +1225,12 @@ def warm_specs():
     if ("map", "buildup") not in store:
         buildup_map(y, None, n)
         buildup_top(y, n)
+    chord_data.slot_max()  # the chord ring's fixed slots, from all years (0.3 s, once)
     for key, (names, colours, unit) in RIVERS.items():
         for share in (False, True) if key == "riv_sup" else (False,):
             if ("river", key, share) not in store:
                 store[("river", key, share)] = river_spec(names, colours, unit, share, RIVER_PH).to_dict()
 
-
-warm_specs()
 
 
 # ------------------------------------------------------------------ main finding: the A1 regression of notebook 08
@@ -1293,3 +1293,5 @@ for col, (title, text) in zip(st.columns(3, gap="large"), [
 ]):
     col.markdown(f"**{title}**")
     col.caption(text)
+
+warm_specs()  # last, so the first load draws the whole page before it

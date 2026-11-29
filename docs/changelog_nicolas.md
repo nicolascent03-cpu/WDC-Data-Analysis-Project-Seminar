@@ -152,7 +152,7 @@ the Streamlit app.
 
 **Commit `5fe1fe6`:**
 - **Main finding:** regression A1 replaces the high vs low importer comparison (split at the median).
-  - Why: "our low vs high importer seperation is still bs and depends on an arbitrary border weve set, replace that with the regression and our main finding will be the regression"
+  - Why: "our low vs high importer seperation is still [not valid] and depends on an arbitrary border weve set, replace that with the regression and our main finding will be the regression"
 - **Menu:**
   - The page menu moved from the top bar into the sidebar.
   - The menu no longer jumps sideways between pages.

@@ -101,7 +101,7 @@ Every prompt typed, in order, with time (UTC). Pasted blocks are shown as a plac
 42. `11-24 12:22` thats why i meant checkboxes on the right so i can select x amount then let it play further up
 43. `11-24 12:25` what happens if we now do everything in streamlit, how will it then look? i think they dont want us to use html, it should be in streamlit
 44. `11-24 12:26` do it
-45. `11-24 12:30` there has to be like addons and other stuff to make it more close to the html version rn it looks like shit
+45. `11-24 12:30` there has to be like addons and other stuff to make it more close to the html version rn it looks [bad]
 46. `11-24 12:30` check for everything that was in the html version and check if theres a 1 to 1 or whatever else closest replacement there is
 47. `11-24 12:32` yes
 48. `11-24 12:39` theres so much missing now
@@ -125,7 +125,7 @@ Every prompt typed, in order, with time (UTC). Pasted blocks are shown as a plac
 66. `11-25 13:07` why cant in world map all maps of the three settings show the same kind of map and not like 3 different maps tht all look different and have different sizing etc??? why is this empty?? there should be the case that under like pause or another view it shows the whole snake and like fade from old to new so the older the less visible while still visible with layers being easily readable even when its like back and forth over each other. no possibility to make the play button fixed at the bottom of the users screen? totaly not?
 67. `11-25 13:08` these move depending on which menu were in i dont liek that. and the faq is so lame and unreadable wall of text its horrible
 68. `11-25 13:15` put glossary faq into the about the data tab so the menu side left isnt redundant and is the primary one
-69. `11-25 13:30` but our low vs high importer seperation is still bs and depends on an arbitrary border weve set, replace that with the regression and our main finding will be the regression
+69. `11-25 13:30` but our low vs high importer seperation is still [not valid] and depends on an arbitrary border weve set, replace that with the regression and our main finding will be the regression
 70. `11-25 13:33` the glossary is still super ugly and not readable well its all cluttered
 71. `11-25 13:33` the html is still miles better, fix everything possible in streamlit
 72. `11-25 13:34` where in our github folder is the streamlit site located?

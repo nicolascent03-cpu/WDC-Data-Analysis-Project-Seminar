@@ -44,12 +44,25 @@ Add a line every time you use AI for the project, in your own words, on the same
 #02.11.2026: So far using AI mostly for comprehension in the tasks and general fixing of what i wrote. the task guide is very loose and then i like create a dataframe and not a list or something and forget brackets/add them when they arent needed in like a print function with like .shape(). ai tells me shape is stored as a tuple. what??? but now head needs the brackets. its very confusing. also used claude code desktop to help me navigate the huge vdem file and understanding quickly what each column we work with are about.
 #02.11.2026: I sometimes have the right approach but miss certain crucial things. i need ai in ask mode to help me guide through the task, because im given the structure but i dont understand what to put inside/what the task wants from me and why. but sometimes i also hit it right the first time. On things i write badly or have errors in, i ask how to fix my version and not copy the version ai gives me back as the correct working one that may be shorter and more concisely written.
 #04.11.2026: The coding is getting increasingly complex, I had claude write the instructions too loosely and need increasingly more aid by the copilot in helping me code what i want to do the further i go. its not like theyre hard tasks, its just not giving me enough structure to figure it out myself. and even after lots of work with aid, i need help fixing errors which i dont know how to fix myself.
+#05.11.2026: finished crosswalks notebook
 #12.11.2026: Continuation on part D.
 #13.11.2026: Copied code out of the sandbox into the other files, then started already on some streamlit with a basic page and a country selector so far. Next is
 
 #14.11.2026: continued on merge and analysis notebooks, checking onset wars and sorting all countries conflicts with t = 0 so they can be compared for democracy and import amount. sorted importers into two groups: high and low importers
 
+#16.11.2026: ai built a working Streamlit version from the mockup we did earlier. then decided on an additional notebook for both of us to learn a bit how to code the website framework in streamlit
+
 #17.11.2026: Before, I had vibecoded a nice working website in streamlit, now I had it create another jupiter notebook to help us try ourselves at the task of writing the code for the website, so now weve got app guide ipynb, where we both work and try to write the parts that make up the website. Started with mine, progress up to task 4.
+
+
+#24.11.2026: decided ill take care of the website with ai help, yair will take on the regression so we have our actual findings clean even if they arent very meaningful results. 
+
+#25.11.2026: removed the high vs low importer arbitrary split that made no sense. 
+
+#28.11.2026: moved the website prototype to streamlit cloud, easier to always see the progress than having it run locally in the browser. used way more ai than anticipated, but ai was crucial to have a website that was able to portrait our data in a nice way since our first approach showed us our limitations in not only mathplotlib but in streamlit in genereal
+
+
+
 
 
 

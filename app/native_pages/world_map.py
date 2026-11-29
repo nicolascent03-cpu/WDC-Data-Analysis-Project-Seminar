@@ -153,6 +153,27 @@ SURF = "#1a1a19"  # card surface: the borders between countries
 BLD_DOMAIN = REG_LABELS + ["No regime data"]
 
 
+# Steady charts. Streamlit keeps a chart's Vega view and only swaps its data when nothing but the named datasets
+# changed; anything else (a year in a text, a scale domain, Altair's generated data and view names) builds a new view,
+# which draws blank for a moment. And a rerun that takes longer than 0.5 s fades the page (Streamlit's stale fade), so
+# the specs, which cost 0.1-0.3 s each to build in Altair, are built once (per key) and then only get their data.
+@st.cache_resource
+def _specs():
+    return {}
+
+
+def steady(key, build, data):
+    """The Vega-Lite spec of `build()` (a chart on alt.NamedData, no data inside) with the named datasets `data`.
+    The spec is built on the first call per `key` and reused, so every year gives the same spec with new data."""
+    store = _specs()
+    if key not in store:
+        spec = build()
+        store[key] = spec if isinstance(spec, dict) else spec.to_dict()
+    spec = dict(store[key])
+    spec["datasets"] = {**store[key].get("datasets", {}), **data}
+    return spec
+
+
 def alt_finish(chart, height):
     """The look of the Altair charts of this page (as the scatter of Countries & compare): transparent, IBM Plex, no frame."""
     return (chart.properties(height=height).configure_view(stroke=None)
@@ -373,10 +394,16 @@ def map_rows(info, selected, n):
     return land.to_dict("records"), dots.to_dict("records")
 
 
-def world_map(info, selected, n, colour, tooltip, legend_symbol="square", over=(), datasets=None, hovers=()):
+def world_map(key, info, selected, n, colour, tooltip, legend_symbol="square", over=(), datasets=None, hovers=()):
     """Vega-Lite spec of the map of every mode: land filled by `colour` (on field `fill` or a legend field of `info`), dots of the small states,
-    then the layers of the mode in `over` (named datasets in `datasets`)."""
+    then the layers of the mode in `over` (named datasets in `datasets`). The spec is built once per `key` (the mode),
+    see steady(); each year only brings its rows."""
     land_rows, dot_rows = map_rows(info, selected, n)
+    data = {"wm_land": land_rows, "wm_dots": dot_rows, **(datasets or {})}
+    return steady(("map", key), lambda: map_spec(colour, tooltip, legend_symbol, over, list(data), hovers), data)
+
+
+def map_spec(colour, tooltip, legend_symbol, over, names, hovers):
     paint = {"fill" if isinstance(colour, alt.Fill) else "color": colour}
     shapes = alt.LookupData(alt.NamedData("wm_shapes"), key="iso3")
     # no hover condition on the ~180 shapes (it re-encoded all of them on every move): the hovered country's outline is
@@ -405,7 +432,7 @@ def world_map(info, selected, n, colour, tooltip, legend_symbol="square", over=(
                     opacity=alt.Opacity("vis:Q", scale=None),
                     size=alt.condition("datum.vis > 0", alt.value(34), alt.value(190)), tooltip=tooltip)
             .add_params(COUNTRY_DOT, HOVER_DOT))
-    chart = alt.layer(land, dots, *over, outline).properties(datasets={"wm_land": land_rows, "wm_dots": dot_rows, **(datasets or {})})
+    chart = alt.layer(land, dots, *over, outline).properties(datasets={k: [] for k in names})
     chart = chart.project(type="identity", fit=FRAME).resolve_scale(color="shared")
     spec = (chart.properties(height=MAP_H).configure_view(stroke=None)
             .configure(background="transparent", font=FONT + ", sans-serif")
@@ -458,7 +485,7 @@ def regimes_map(y, stripes, selected, n):
                      .encode(shape="geo:G", opacity=alt.Opacity("op:Q", scale=None), strokeWidth=alt.StrokeWidth("sw:Q", scale=None),
                              tooltip=REG_TIP)
                      .add_params(COUNTRY_HATCH, HOVER_HATCH))
-    return world_map(info, selected, n, colour, REG_TIP, over=[stripes_layer], datasets={"wm_hatch": rows},
+    return world_map("regimes", info, selected, n, colour, REG_TIP, over=[stripes_layer], datasets={"wm_hatch": rows},
                      hovers=(HOVER_HATCH,))
 
 
@@ -490,10 +517,13 @@ def flow_info(y, tint):
         t = s.nlargest(3)
         return ", ".join(f"{k} {fmt(v)}" for k, v in t.items()) + (f", other {fmt(s.sum() - t.sum())}" if len(s) > 3 else "")
 
+    # one group-by for the year, then a look-up per country (filtering the year's table per country took 0.3 s)
+    imports = {k: g.droplevel(0) for k, g in f.groupby(["rec", "supplier"])["tiv"].sum().groupby(level=0)}
+    exports = {k: g.droplevel(0) for k, g in named.groupby(["supplier_iso3", "recipient"])["tiv"].sum().groupby(level=0)}
+    none = pd.Series(dtype=float)
     rows = {}
     for iso in dict.fromkeys(SHAPED + DOTS):
-        imp = f[f["rec"] == iso].groupby("supplier")["tiv"].sum()
-        exp = named[named["supplier_iso3"] == iso].groupby("recipient")["tiv"].sum()
+        imp, exp = imports.get(iso, none), exports.get(iso, none)
         fill = mix(nd.supplier_colour(main[iso])) if iso in main else (NODATA if iso in RINGS else "#78746c")
         rows[iso] = [f"{NAMES.get(iso, iso)} · {y}", fill,
                      f"{fmt(imp.sum())} million TIV" + (f" ({top3(imp)})" if imp.sum() else ""),
@@ -506,21 +536,22 @@ def arc_rows(y, top_n, highlight, n):
     f = year_flows(y)
     f = f[f["drawable"]].head(top_n)
     vmax = flows["tiv"].max()
-    t = np.linspace(0, 1, 21)[:, None]
+    # all curves at once: quadratic Bézier from supplier a to recipient b, control point bent north of the midpoint
+    a = PX.loc[f["supplier_iso3"], ["x", "y"]].to_numpy(float)
+    b = PX.loc[f["recipient_iso3"], ["x", "y"]].to_numpy(float)
+    d = b - a
+    nrm = np.stack([-d[:, 1], d[:, 0]], axis=1) * .16
+    ctl = (a + b) / 2 + np.where(nrm[:, 1:2] < 0, nrm, -nrm)
+    t = np.linspace(0, 1, 21)[None, :, None]
+    pts = np.round((1 - t) ** 2 * a[:, None] + 2 * (1 - t) * t * ctl[:, None] + t ** 2 * b[:, None], 1)
     rows = []
     for k, r in enumerate(f.itertuples()):
-        a = PX.loc[r.supplier_iso3, ["x", "y"]].values.astype(float)
-        b = PX.loc[r.recipient_iso3, ["x", "y"]].values.astype(float)
-        d = b - a
-        nrm = np.array([-d[1], d[0]]) * .16
-        ctl = (a + b) / 2 + (nrm if nrm[1] < 0 else -nrm)
-        pts = (1 - t) ** 2 * a + 2 * (1 - t) * t * ctl + t ** 2 * b
         lit = not highlight or r.supplier == highlight
         common = {"arc": k, "Supplier": r.supplier if r.supplier in nd.SUPPLIER_COLOURS else "Other suppliers",
                   "iso3": nd.HISTORICAL.get(r.recipient_iso3, r.recipient_iso3), "n": n,
                   "width": round(.8 + 6 * min(1.0, r.tiv / vmax), 2), "op": .85 if lit else .07,
                   "Delivery": f"{r.supplier} → {r.recipient}", "TIV": f"{fmt(r.tiv)} million TIV in {y}"}
-        rows += [{**common, "t": j, "x": round(float(p[0]), 1), "y": round(float(p[1]), 1)} for j, p in enumerate(pts)]
+        rows += [{**common, "t": j, "x": float(x), "y": float(yy)} for j, (x, yy) in enumerate(pts[k])]
     return rows or [{"arc": -1, "Supplier": "Other suppliers", "iso3": "", "n": n, "width": 0.0, "op": 0.0, "Delivery": "",
                      "TIV": "", "t": 0, "x": 0.0, "y": 0.0}]
 
@@ -534,7 +565,7 @@ def flows_map(y, top_n, tint, highlight, selected, n):
             .add_params(ARC))
     ends = (alt.Chart(alt.NamedData("wm_arcs")).transform_filter("datum.t == 20 && datum.op > 0.5")
             .mark_circle(color=INK, opacity=.8, size=14).encode(longitude="x:Q", latitude="y:Q"))
-    return world_map(flow_info(y, tint), selected, n, alt.Fill("fill:N", scale=None), FLOW_TIP, "stroke", over=[arcs, ends],
+    return world_map("flows", flow_info(y, tint), selected, n, alt.Fill("fill:N", scale=None), FLOW_TIP, "stroke", over=[arcs, ends],
                      datasets={"wm_arcs": arc_rows(y, top_n, highlight, n)})
 
 
@@ -629,7 +660,7 @@ def buildup_map(y, selected, n):
                                      "r_map": 0.0, "Regime": "No regime data",
                                      "label": "", "Country": "", "Received in 10 years": "", "Imports in the year": "",
                                      "Regime in the year": ""}]
-    return world_map(buildup_info(y), selected, n, alt.Fill("fill:N", scale=None), BLD_TIP, "circle",
+    return world_map("buildup", buildup_info(y), selected, n, alt.Fill("fill:N", scale=None), BLD_TIP, "circle",
                      over=[home, home_dot, bubbles, labels], datasets={"wm_bubbles": rows},
                      hovers=(HOVER_BUBBLE, HOVER_LABEL))
 
@@ -653,27 +684,32 @@ def buildup_top(y, n):
     d["Received"] = [f"{fmt(x)} million TIV of major arms" for x in d["v"]]
     d["Regime in the year"] = [f"{r} in {y}" if r != "No regime data" else f"No V-Dem data in {y}" for r in d["Regime"]]
     d["vmax"] = float(top.max())
-    yk = alt.Y("k:O", axis=None, scale=alt.Scale(domain=list(range(10)), paddingInner=0, paddingOuter=0))
-    xs = alt.Scale(domain=[0, float(top.max())], nice=False, zero=True,
-                   range=[alt.ExprRef("width * 0.6"), alt.ExprRef("width - 64")])
-    tip = [alt.Tooltip("Country:N"), alt.Tooltip("Received:N", title="Received"), alt.Tooltip("Regime in the year:N", title="Regime")]
-    row = (alt.Chart(d).mark_rect(color=INK, cornerRadius=4, cursor="pointer")
-           .encode(x=alt.value(0), x2=alt.value("width"), y=yk,
-                   opacity=alt.condition(BLD_ROW_HOVER, alt.value(.06), alt.value(0.001)), tooltip=tip)
-           .add_params(BLD_ROW, BLD_ROW_HOVER))
-    track = alt.Chart(d).mark_bar(height=10, cornerRadius=3, color="#111110").encode(
-        x=alt.X("vmax:Q", scale=xs, axis=None), x2=alt.value(alt.ExprRef("width * 0.6")), y=yk)
-    bar = alt.Chart(d).mark_bar(height=10, cornerRadius=3).encode(
-        x=alt.X("v:Q", scale=xs, axis=None), x2=alt.value(alt.ExprRef("width * 0.6")), y=yk,
-        color=alt.Color("Regime:N", scale=alt.Scale(domain=BLD_DOMAIN, range=REG_COLS + [NO_REG]), legend=None))
-    rank = alt.Chart(d).mark_text(align="left", color=MUTED, fontSize=8.4, font="IBM Plex Mono, ui-monospace, monospace").encode(
-        x=alt.value(4), y=yk, text="rank:N")
-    name = alt.Chart(d).mark_text(align="left", color=INK, fontSize=9.1, limit=alt.ExprRef("width * 0.6 - 36")).encode(
-        x=alt.value(28), y=yk, text="name:N")
-    val = alt.Chart(d).mark_text(align="right", color=INK, fontSize=8.4, fontWeight=500,
-                                 font="IBM Plex Mono, ui-monospace, monospace").encode(x=alt.value("width"), y=yk, text="val:N")
-    layers = alt.layer(row, track, bar, rank, name, val).properties(padding={"left": 0, "right": 4, "top": 0, "bottom": 0})
-    return alt_finish(layers, SIDE_H - 64)
+
+    def build():
+        yk = alt.Y("k:O", axis=None, scale=alt.Scale(domain=list(range(10)), paddingInner=0, paddingOuter=0))
+        xs = alt.Scale(nice=False, zero=True,
+                       range=[alt.ExprRef("width * 0.6"), alt.ExprRef("width - 64")])
+        tip = [alt.Tooltip("Country:N"), alt.Tooltip("Received:N", title="Received"), alt.Tooltip("Regime in the year:N", title="Regime")]
+        base = alt.Chart(alt.NamedData("bld_top"))
+        row = (base.mark_rect(color=INK, cornerRadius=4, cursor="pointer")
+               .encode(x=alt.value(0), x2=alt.value("width"), y=yk,
+                       opacity=alt.condition(BLD_ROW_HOVER, alt.value(.06), alt.value(0.001)), tooltip=tip)
+               .add_params(BLD_ROW, BLD_ROW_HOVER))
+        track = base.mark_bar(height=10, cornerRadius=3, color="#111110").encode(
+            x=alt.X("vmax:Q", scale=xs, axis=None), x2=alt.value(alt.ExprRef("width * 0.6")), y=yk)
+        bar = base.mark_bar(height=10, cornerRadius=3).encode(
+            x=alt.X("v:Q", scale=xs, axis=None), x2=alt.value(alt.ExprRef("width * 0.6")), y=yk,
+            color=alt.Color("Regime:N", scale=alt.Scale(domain=BLD_DOMAIN, range=REG_COLS + [NO_REG]), legend=None))
+        rank = base.mark_text(align="left", color=MUTED, fontSize=8.4, font="IBM Plex Mono, ui-monospace, monospace").encode(
+            x=alt.value(4), y=yk, text="rank:N")
+        name = base.mark_text(align="left", color=INK, fontSize=9.1, limit=alt.ExprRef("width * 0.6 - 36")).encode(
+            x=alt.value(28), y=yk, text="name:N")
+        val = base.mark_text(align="right", color=INK, fontSize=8.4, fontWeight=500,
+                                     font="IBM Plex Mono, ui-monospace, monospace").encode(x=alt.value("width"), y=yk, text="val:N")
+        layers = alt.layer(row, track, bar, rank, name, val).properties(padding={"left": 0, "right": 4, "top": 0, "bottom": 0})
+        return alt_finish(layers, SIDE_H - 64)
+
+    return steady("bld_top", build, {"bld_top": d.to_dict("records")})
 
 
 def supplier_top(y):
@@ -690,24 +726,29 @@ def supplier_top(y):
     d["Supplier"] = [f"{s} · {y}" for s in d["name"]]
     d["Delivered"] = [f"{fmt(x)} million TIV ({pct(x, tot)} of the year's total)" for x in d["v"]]
     d["vmax"] = float(top.max())
-    yk = alt.Y("k:O", axis=None, scale=alt.Scale(domain=list(range(10)), paddingInner=0, paddingOuter=0))
-    xs = alt.Scale(domain=[0, float(top.max())], nice=False, zero=True,
-                   range=[alt.ExprRef("width * 0.6"), alt.ExprRef("width - 64")])
-    tip = [alt.Tooltip("Supplier:N"), alt.Tooltip("Delivered:N")]
-    row = alt.Chart(d).mark_rect(opacity=0.001).encode(x=alt.value(0), x2=alt.value("width"), y=yk, tooltip=tip)
-    track = alt.Chart(d).mark_bar(height=10, cornerRadius=3, color="#111110").encode(
-        x=alt.X("vmax:Q", scale=xs, axis=None), x2=alt.value(alt.ExprRef("width * 0.6")), y=yk)
-    bar = alt.Chart(d).mark_bar(height=10, cornerRadius=3).encode(
-        x=alt.X("v:Q", scale=xs, axis=None), x2=alt.value(alt.ExprRef("width * 0.6")), y=yk,
-        color=alt.Color("col:N", scale=None, legend=None))
-    rank = alt.Chart(d).mark_text(align="left", color=MUTED, fontSize=8.4, font="IBM Plex Mono, ui-monospace, monospace").encode(
-        x=alt.value(4), y=yk, text="rank:N")
-    name = alt.Chart(d).mark_text(align="left", color=INK, fontSize=9.1, limit=alt.ExprRef("width * 0.6 - 36")).encode(
-        x=alt.value(28), y=yk, text="name:N")
-    val = alt.Chart(d).mark_text(align="right", color=INK, fontSize=8.4, fontWeight=500,
-                                 font="IBM Plex Mono, ui-monospace, monospace").encode(x=alt.value("width"), y=yk, text="val:N")
-    layers = alt.layer(row, track, bar, rank, name, val).properties(padding={"left": 0, "right": 4, "top": 0, "bottom": 0})
-    return alt_finish(layers, SIDE_H - 64)
+
+    def build():
+        yk = alt.Y("k:O", axis=None, scale=alt.Scale(domain=list(range(10)), paddingInner=0, paddingOuter=0))
+        xs = alt.Scale(nice=False, zero=True,
+                       range=[alt.ExprRef("width * 0.6"), alt.ExprRef("width - 64")])
+        tip = [alt.Tooltip("Supplier:N"), alt.Tooltip("Delivered:N")]
+        base = alt.Chart(alt.NamedData("sup_top"))
+        row = base.mark_rect(opacity=0.001).encode(x=alt.value(0), x2=alt.value("width"), y=yk, tooltip=tip)
+        track = base.mark_bar(height=10, cornerRadius=3, color="#111110").encode(
+            x=alt.X("vmax:Q", scale=xs, axis=None), x2=alt.value(alt.ExprRef("width * 0.6")), y=yk)
+        bar = base.mark_bar(height=10, cornerRadius=3).encode(
+            x=alt.X("v:Q", scale=xs, axis=None), x2=alt.value(alt.ExprRef("width * 0.6")), y=yk,
+            color=alt.Color("col:N", scale=None, legend=None))
+        rank = base.mark_text(align="left", color=MUTED, fontSize=8.4, font="IBM Plex Mono, ui-monospace, monospace").encode(
+            x=alt.value(4), y=yk, text="rank:N")
+        name = base.mark_text(align="left", color=INK, fontSize=9.1, limit=alt.ExprRef("width * 0.6 - 36")).encode(
+            x=alt.value(28), y=yk, text="name:N")
+        val = base.mark_text(align="right", color=INK, fontSize=8.4, fontWeight=500,
+                                     font="IBM Plex Mono, ui-monospace, monospace").encode(x=alt.value("width"), y=yk, text="val:N")
+        layers = alt.layer(row, track, bar, rank, name, val).properties(padding={"left": 0, "right": 4, "top": 0, "bottom": 0})
+        return alt_finish(layers, SIDE_H - 64)
+
+    return steady("sup_top", build, {"sup_top": d.to_dict("records")})
 
 
 @st.cache_data
@@ -723,20 +764,25 @@ def regime_bars(y):
     tot = row.sum()
     d = pd.DataFrame({"k": range(4), "Regime": [REG_LABELS[r] for r in (3, 2, 1, 0)],
                       "n": [int(row.get(r, 0)) for r in (3, 2, 1, 0)], "vmax": vmax})
-    d["tip"] = [f"{n} of {int(tot)} countries ({pct(n, tot)})" for n in d["n"]]
-    yk = alt.Y("k:O", axis=None, scale=alt.Scale(paddingInner=0, paddingOuter=0))
-    x = alt.X("n:Q", axis=None, scale=alt.Scale(domain=[0, vmax], nice=False, zero=True))
-    track = alt.Chart(d).mark_bar(size=16, cornerRadius=3, color=LINE, opacity=.6).encode(x=alt.X("vmax:Q", axis=None,
-                                                                                          scale=alt.Scale(domain=[0, vmax])), y=yk)
-    bars = (alt.Chart(d).mark_bar(size=16, cornerRadius=3)
-            .encode(x=x, y=yk, color=alt.Color("Regime:N", scale=alt.Scale(domain=[REG_LABELS[r] for r in (3, 2, 1, 0)],
-                                                                          range=[REG_COLS[r] for r in (3, 2, 1, 0)]), legend=None),
-                    tooltip=[alt.Tooltip("Regime:N"), alt.Tooltip("tip:N", title=f"Countries in {y}")]))
-    names = alt.Chart(d).mark_text(align="left", baseline="bottom", dy=-11, dx=2, color=INK2, fontSize=8.4).encode(
-        x=alt.value(0), y=yk, text="Regime:N")
-    counts = alt.Chart(d).mark_text(align="right", baseline="bottom", dy=-11, color=INK, fontSize=9.1, fontWeight=600).encode(
-        x=alt.value("width"), y=yk, text="n:Q")
-    return alt_finish(alt.layer(track, bars, names, counts), 200)
+    d["tip"] = [f"{n} of {int(tot)} countries in {y} ({pct(n, tot)})" for n in d["n"]]
+
+    def build():
+        base = alt.Chart(alt.NamedData("reg_bars"))
+        yk = alt.Y("k:O", axis=None, scale=alt.Scale(paddingInner=0, paddingOuter=0))
+        x = alt.X("n:Q", axis=None, scale=alt.Scale(domain=[0, vmax], nice=False, zero=True))
+        track = base.mark_bar(size=16, cornerRadius=3, color=LINE, opacity=.6).encode(
+            x=alt.X("vmax:Q", axis=None, scale=alt.Scale(domain=[0, vmax])), y=yk)
+        bars = (base.mark_bar(size=16, cornerRadius=3)
+                .encode(x=x, y=yk, color=alt.Color("Regime:N", scale=alt.Scale(domain=[REG_LABELS[r] for r in (3, 2, 1, 0)],
+                                                                              range=[REG_COLS[r] for r in (3, 2, 1, 0)]), legend=None),
+                        tooltip=[alt.Tooltip("Regime:N"), alt.Tooltip("tip:N", title="Countries")]))
+        names = base.mark_text(align="left", baseline="bottom", dy=-11, dx=2, color=INK2, fontSize=8.4).encode(
+            x=alt.value(0), y=yk, text="Regime:N")
+        counts = base.mark_text(align="right", baseline="bottom", dy=-11, color=INK, fontSize=9.1, fontWeight=600).encode(
+            x=alt.value("width"), y=yk, text="n:Q")
+        return alt_finish(alt.layer(track, bars, names, counts), 200)
+
+    return steady("reg_bars", build, {"reg_bars": d.to_dict("records")})
 
 
 @st.cache_data
@@ -797,12 +843,8 @@ def river_labels(long, share, ph):
     return pd.DataFrame(out or [{"year": 0.0, "mid": 0.0, "series": ""}])
 
 
-def river(series, colours, y, unit, label, share=False, key=None, height=155):
-    """Stacked river of time, 1950 to 2025, with the year marked. A click sets the year."""
-    long, tips = river_data(series, unit)
-    tips = tips.assign(cur=y)
-    names = list(series)
-    ph = height - 26  # plot height; the padding above holds the headline
+def river_spec(names, colours, unit, share, ph):
+    """The river's chart on named data (riv_long, riv_tips, riv_names, riv_marks), built once per river, see steady()."""
     x = alt.X("year:Q", scale=alt.Scale(domain=[Y0, Y1], nice=False, zero=False),
               axis=alt.Axis(values=list(range(1950, 2030, 10)), format="d", grid=False, title=None, labelColor=MUTED))
     field = "share" if share else "value"
@@ -810,48 +852,70 @@ def river(series, colours, y, unit, label, share=False, key=None, height=155):
                    labelExpr="datum.value + '%'" if share else "format(datum.value, '~s')")
     yy = alt.Y(f"{field}:Q", stack="zero", axis=yax,
                scale=alt.Scale(domain=[0, 100], nice=False) if share else alt.Scale(nice=True))
-    area = (alt.Chart(long).mark_area(opacity=.88, stroke=None, interpolate="linear")
+    area = (alt.Chart(alt.NamedData("riv_long")).mark_area(opacity=.88, stroke=None, interpolate="linear")
             .encode(x=x, y=yy, order=alt.Order("k:Q"), color=alt.Color("series:N", legend=None,
                                                                          scale=alt.Scale(domain=names, range=list(colours)))))
+    tips = alt.Chart(alt.NamedData("riv_tips"))
     # one invisible column per year: hover shows every series of that year, a click picks the year
-    cols = (alt.Chart(tips).mark_rect(color=INK, cursor="pointer", clip=True)
+    cols = (tips.mark_rect(color=INK, cursor="pointer", clip=True)
             .encode(x="x0:Q", x2="x1:Q", y=alt.value(0), y2=alt.value(ph),
                     opacity=alt.condition(YEAR_HOVER, alt.value(.07), alt.value(0.001)),
                     tooltip=[alt.Tooltip("year:Q", title="Year", format="d")]
                     + [alt.Tooltip(f"s{k}:N", title=n) for k, n in reversed(list(enumerate(names)))])
             .add_params(YEAR_PICK, YEAR_HOVER))
-    marks = pd.DataFrame({"year": [1991, y], "kind": ["ussr", "now"]})
-    ussr = alt.Chart(marks[marks["kind"] == "ussr"]).mark_rule(color=MUTED, strokeDash=[2, 3], strokeWidth=1).encode(x="year:Q")
-    now = alt.Chart(marks[marks["kind"] == "now"]).mark_rule(color=INK, strokeWidth=2).encode(x="year:Q")
+    marks = alt.Chart(alt.NamedData("riv_marks"))
+    ussr_mark, now_mark = marks.transform_filter("datum.kind == 'ussr'"), marks.transform_filter("datum.kind == 'now'")
+    ussr = ussr_mark.mark_rule(color=MUTED, strokeDash=[2, 3], strokeWidth=1).encode(x="year:Q")
+    now = now_mark.mark_rule(color=INK, strokeWidth=2).encode(x="year:Q")
     # names written on the bands, at each band's thickest year, and the 1991 note inside the plot (as the HTML rivers)
-    band_names = alt.Chart(river_labels(long, share, ph)).mark_text(color=INK, fontSize=7.7, fontWeight=500).encode(
-        x="year:Q", y=alt.Y("mid:Q", axis=yax),
-        text="series:N")
-    ussr_note = alt.Chart(marks[marks["kind"] == "ussr"]).mark_text(text="Soviet Union ends (1991)", color=INK2, fontSize=7.7,
-                                                                    align="left", baseline="top", dx=4, dy=2).encode(
-        x="year:Q", y=alt.value(0))
+    band_names = alt.Chart(alt.NamedData("riv_names")).mark_text(color=INK, fontSize=7.7, fontWeight=500).encode(
+        x="year:Q", y=alt.Y("mid:Q", axis=yax), text="series:N")
+    ussr_note = ussr_mark.mark_text(text="Soviet Union ends (1991)", color=INK2, fontSize=7.7,
+                                    align="left", baseline="top", dx=4, dy=2).encode(x="year:Q", y=alt.value(0))
     # the hovered year, written at the bottom of the river with a thin line, so the pointer's year is always visible
     hovered = {"param": "year_hover", "empty": False}
-    hover_rule = (alt.Chart(tips).transform_filter(hovered)
+    hover_rule = (tips.transform_filter(hovered)
                   .mark_rule(color=INK2, strokeWidth=1, strokeDash=[2, 2]).encode(x="year:Q"))
-    hover_year = (alt.Chart(tips).transform_filter(hovered)
+    hover_year = (tips.transform_filter(hovered)
                   .mark_text(color=INK, fontSize=9.8, fontWeight="bold", font="IBM Plex Mono, ui-monospace, monospace",
                              baseline="bottom", dy=-3, align="center")
                   .encode(x="year:Q", y=alt.value(ph), text=alt.Text("year:Q", format="d")))
-    layers = [area, band_names, ussr, ussr_note, now, hover_rule, hover_year, cols]
+    # the headline of the year: its text and its alignment (left near 1950, right near 2025) are data, so the spec
+    # stays the same from year to year; one text layer per alignment, the data shows one of them
+    headlines = [now_mark.transform_filter(f"datum.align == '{a}'")
+                 .mark_text(color=INK, fontSize=8.4, font="IBM Plex Mono, ui-monospace, monospace",
+                            fontWeight="bold", baseline="bottom", dy=-4, align=a)
+                 .encode(x="year:Q", y=alt.value(0), text="label:N") for a in ("left", "center", "right")]
+    layers = [area, band_names, ussr, ussr_note, now, hover_rule, hover_year, cols, *headlines]
+    return alt_finish(alt.layer(*layers).properties(padding={"left": 4, "right": 8, "top": 22, "bottom": 4}), ph)
+
+
+# The fixed parts of the three rivers (band names, colours, unit), shared by the page and warm_specs()
+RIVERS = {"riv_reg": (REG_LABELS, REG_COLS, "countries"),
+          "riv_sup": (["Other suppliers" if k == "Other" else k for k in SUP_ORDER], [nd.supplier_colour(k) for k in SUP_ORDER],
+                      "million TIV"),
+          "riv_bld": (REG_LABELS + ["No regime data"], REG_COLS + [NO_REG], "million TIV, 10 years")}
+RIVER_PH = 129  # plot height of the rivers; the padding above holds the headline
+
+
+def river(key, series, y, label, share=False):
+    """Stacked river of time, 1950 to 2025, with the year marked. A click sets the year."""
+    names, colours, unit = RIVERS[key]
+    assert list(series) == names
+    long, tips = river_data(series, unit)
     align = "left" if y < Y0 + 12 else "right" if y > Y1 - 12 else "center"
-    layers.append(alt.Chart(marks[marks["kind"] == "now"]).mark_text(text=label, color=INK, fontSize=8.4, font="IBM Plex Mono, ui-monospace, monospace",
-                                                                      fontWeight="bold", baseline="bottom", dy=-4, align=align)
-                  .encode(x="year:Q", y=alt.value(0)))
-    chart = alt_finish(alt.layer(*layers).properties(padding={"left": 4, "right": 8, "top": 22, "bottom": 4}), ph)
+    marks = pd.DataFrame({"year": [1991, y], "kind": ["ussr", "now"], "label": ["", label], "align": ["", align]})
+    data = {"riv_long": long.to_dict("records"), "riv_tips": tips.assign(cur=y).to_dict("records"),
+            "riv_names": river_labels(long, share, RIVER_PH).to_dict("records"), "riv_marks": marks.to_dict("records")}
+    chart = steady(("river", key, share), lambda: river_spec(names, colours, unit, share, RIVER_PH), data)
 
     def clicked():
         pts = ((ss[key].get("selection") or {}).get("year_pick")) or []
         if pts and pts[0].get("year") is not None:
             set_year(round(pts[0]["year"]))
 
-    st.altair_chart(chart, key=key, on_select=clicked, selection_mode="year_pick", width="stretch",
-                    alt="River of time, 1950 to 2025. Click a year to show it.")
+    st.vega_lite_chart(chart, key=key, on_select=clicked, selection_mode="year_pick", width="stretch",
+                       alt="River of time, 1950 to 2025. Click a year to show it.")
 
 
 def stat(col, label, value, help=None):
@@ -1010,7 +1074,7 @@ def map_card():
                 chart = buildup_map(y, card_iso, n)
                 badge = f"Bubble area: major arms received {y - 9}–{y} (same scale for all years)"
             st.vega_lite_chart(chart, key=MAP_KEY[mode], on_select=map_clicked, selection_mode=MAP_SELECTIONS[mode],
-                            width="stretch", alt=f"World map: {TITLES[mode].lower()} in {y}. Click a country for its card.")
+                            width="stretch", alt=f"World map: {TITLES[mode].lower()} in the chosen year. Click a country for its card.")
             st.badge(badge, color="gray")
         if mode == "Arms flows":  # the chord ring of the HTML, in a full-width row under the map
             if pin_iso in NAMES:  # a pinned country: its card can open the compare page
@@ -1032,12 +1096,12 @@ def map_card():
                     if top_sup is None:
                         st.info(f"No deliveries in {y}.", icon=":material/info:")
                     else:
-                        st.altair_chart(top_sup, key="sup_top_chart", width="stretch",
-                                        alt=f"The 10 largest arms suppliers in {y}")
+                        st.vega_lite_chart(top_sup, key="sup_top_chart", width="stretch",
+                                        alt="The 10 largest arms suppliers in the chosen year")
                 elif mode == "Regimes":
                     rc = regime_counts().loc[y]
                     side_header(f"Regimes in {y}", f"Number of countries ({int(rc.sum())} with data)")
-                    st.altair_chart(regime_bars(y), key="reg_bars", width="stretch",
+                    st.vega_lite_chart(regime_bars(y), key="reg_bars", width="stretch",
                                     alt="Bars of the number of countries per regime type in the year")
                     a, b = st.columns(2)
                     stat(a, "with armed conflict", int(g["conflict_active"].sum()))
@@ -1050,28 +1114,27 @@ def map_card():
                     if top.empty:
                         st.info(f"No major arms received in {y - 9}–{y}.", icon=":material/info:")
                     else:
-                        st.altair_chart(buildup_top(y, n), key="bld_top_chart", on_select=buildup_row_clicked,
+                        st.vega_lite_chart(buildup_top(y, n), key="bld_top_chart", on_select=buildup_row_clicked,
                                         selection_mode="bld_row", width="stretch",
-                                        alt=f"The 10 countries that received the most major arms in {y - 9}–{y}")
+                                        alt="The 10 countries that received the most major arms in the 10 years up to the chosen year")
 
         # river of time: click a year to jump there
         with riv_col:
             if mode == "Regimes":
                 rc = regime_counts()
                 row = rc.loc[y]
-                river({REG_LABELS[i]: rc.get(i, pd.Series(0, index=rc.index)) for i in range(4)}, REG_COLS, y, "countries",
+                river("riv_reg", {REG_LABELS[i]: rc.get(i, pd.Series(0, index=rc.index)) for i in range(4)}, y,
                       f"{y} · {int(row.get(2, 0) + row.get(3, 0))} of {int(row.sum())} democracies · "
                       f"{int(g['conflict_active'].sum())} in armed conflict, "
-                      f"{int((g['max_intensity'] == 2).sum())} at war", key="riv_reg")
+                      f"{int((g['max_intensity'] == 2).sum())} at war")
             elif mode == "Arms flows":
                 sup = supplier_river()
-                river({("Other suppliers" if k == "Other" else k): sup.get(k, pd.Series(0, index=sup.index)) for k in SUP_ORDER},
-                      [nd.supplier_colour(k) for k in SUP_ORDER], y, "million TIV", f"{y} · {fmt(sup.loc[y].sum())} million TIV", share=share,
-                      key="riv_sup")
+                river("riv_sup", {("Other suppliers" if k == "Other" else k): sup.get(k, pd.Series(0, index=sup.index)) for k in SUP_ORDER},
+                      y, f"{y} · {fmt(sup.loc[y].sum())} million TIV", share=share)
             else:
                 b = nd.buildup_rows()
-                river({**{REG_LABELS[i]: b[i] for i in range(4)}, "No regime data": b[4]}, REG_COLS + ["#5b5850"], y, "million TIV, 10 years",
-                      f"{y} · {fmt(b.loc[y].sum())} million TIV received {y - 9}–{y}", key="riv_bld")
+                river("riv_bld", {**{REG_LABELS[i]: b[i] for i in range(4)}, "No regime data": b[4]}, y,
+                      f"{y} · {fmt(b.loc[y].sum())} million TIV received {y - 9}–{y}")
 
         # numbers of the year
         m = st.columns(4)
@@ -1146,6 +1209,28 @@ st.caption("Regimes (V-Dem), armed conflicts (UCDP) and arms transfers (SIPRI), 
            "country for its card.")
 year_bar = st.bottom.container()  # filled by the map card, so Play and the year stay in view while scrolling
 map_card()
+
+
+def warm_specs():
+    """Build the specs of the modes not shown yet, once per server and after the page is drawn, so the first switch
+    to a mode is as quick as every later one (building them on the switch made that run slow enough to fade)."""
+    store, y, n = _specs(), ss["year"], ""  # n is only data (the click counter), any value builds the same spec
+    if ("map", "regimes") not in store:
+        regimes_map(y, True, None, n)
+        regime_bars(y)
+    if ("map", "flows") not in store:
+        flows_map(y, 25, True, None, None, n)
+        supplier_top(y)
+    if ("map", "buildup") not in store:
+        buildup_map(y, None, n)
+        buildup_top(y, n)
+    for key, (names, colours, unit) in RIVERS.items():
+        for share in (False, True) if key == "riv_sup" else (False,):
+            if ("river", key, share) not in store:
+                store[("river", key, share)] = river_spec(names, colours, unit, share, RIVER_PH).to_dict()
+
+
+warm_specs()
 
 
 # ------------------------------------------------------------------ main finding: the A1 regression of notebook 08

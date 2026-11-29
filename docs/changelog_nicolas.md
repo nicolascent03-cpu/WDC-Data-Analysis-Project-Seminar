@@ -11,6 +11,17 @@ the Streamlit app.
 
 ---
 
+## 2026-11-29 · Zoom inside the World map, in fullscreen
+
+**What changed:**
+- **Zoom in all three map modes** (Regimes, Arms flows, Arms build-up): open the map in fullscreen (the button at the top right of the map), then scroll to zoom, drag to move, double-click to see the whole world again.
+  - On the page itself the wheel still scrolls the page and the map always shows the whole world.
+  - Built in Vega-Lite itself, so no new HTML or JavaScript.
+- **Removed the "Zoom" button and its window** (the deck.gl map in a dialog). Two reasons: zooming did not work there, and the window stayed open when you pressed Back in the browser.
+- **Back button:** with the map in Streamlit's fullscreen, Back now goes to the previous page and the fullscreen closes with it. Tested from the Start and Countries & compare pages.
+
+**Why:** "im not able to zoom in on any of the three maps inside the map, only on the page itself. i want that active once you go fullscreen mod" and "zoom doesnt work on any map and back goes back in the background but doesnt close the full screen map".
+
 ## 2026-11-28 · App on Yair's finished notebook 08, ready to deploy
 
 **What changed:**

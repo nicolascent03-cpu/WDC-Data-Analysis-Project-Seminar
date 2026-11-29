@@ -14,7 +14,6 @@ import re
 
 import altair as alt
 import numpy as np
-import pydeck as pdk
 import pandas as pd
 import streamlit as st
 
@@ -281,6 +280,40 @@ def hatch_features():
 # The fixed geometry (country outlines, conflict stripes) comes from static files, see nd.static_url.
 
 
+# Zoom inside the map, active in Streamlit's fullscreen view only. Vega-Lite zooms charts with x/y scales, not
+# projections, so a hidden layer with x/y scales over the map frame (960 × 423 map pixels) carries an interval selection
+# bound to those scales (scroll to zoom, drag to move, double-click to reset), and the map's identity projection follows
+# its domains (wm_zoom_x, wm_zoom_y). The events only count when the chart's container is taller than the page ever
+# makes it (fullscreen), so on the page the wheel still scrolls the page and the map always shows the whole world.
+FULLSCREEN = "containerSize()[1] > 620"
+FS_EVENT = "peek(containerSize()) > 620"  # the same test inside an event filter, which takes neither signals nor brackets
+
+
+def zoomable(spec):
+    x = f"((isValid(wm_zoom_x) && {FULLSCREEN}) ? wm_zoom_x : [0, {W_PX:g}])"
+    y = f"((isValid(wm_zoom_y) && {FULLSCREEN}) ? wm_zoom_y : [0, {H_PX:g}])"
+    k = f"min(width / ({x}[1] - {x}[0]), height / ({y}[1] - {y}[0]))"
+    projection = {"type": "identity", "scale": {"expr": k},
+                  "translate": {"expr": f"[(width - ({x}[1] - {x}[0]) * {k}) / 2 - {x}[0] * {k}, "
+                                        f"(height - ({y}[1] - {y}[0]) * {k}) / 2 - {y}[0] * {k}]"}}
+    spec.pop("projection", None)
+    for layer in spec["layer"]:
+        layer["projection"] = projection
+    frame = {"data": {"values": [{"x": 0, "y": 0}, {"x": W_PX, "y": H_PX}]}, "mark": {"type": "point", "opacity": 0},
+             "encoding": {"x": {"field": "x", "type": "quantitative", "axis": None,
+                                "scale": {"domain": [0, W_PX], "nice": False, "zero": False}},
+                          "y": {"field": "y", "type": "quantitative", "axis": None,
+                                "scale": {"domain": [0, H_PX], "nice": False, "zero": False, "reverse": True}}},
+             "params": [{"name": "wm_zoom", "bind": "scales",
+                         "select": {"type": "interval", "zoom": f"wheel![{FS_EVENT}]",
+                                    "translate": f"[pointerdown[{FS_EVENT}], window:pointerup] > window:pointermove!"}}]}
+    spec["layer"].insert(0, frame)
+    # height: from the width on the page (capped), the whole container in fullscreen
+    spec.setdefault("params", []).append(
+        {"name": "height", "update": f"{FULLSCREEN} ? containerSize()[1] - 40 : min(width * {H_PX / W_PX:.4f}, {MAP_MAX_H})"})
+    return spec
+
+
 def use_static(spec, name, url):
     """Point every reference to the named dataset `name` in a Vega-Lite spec to the static file `url`."""
     def walk(o):
@@ -375,7 +408,7 @@ def world_map(info, selected, n, colour, tooltip, legend_symbol="square", over=(
     spec = use_static(spec, "wm_shapes", nd.static_url("wm_shapes", shape_features))
     # the map's height follows its width (Equal Earth frame 960 × 423, as `height: auto` of the HTML map), capped
     spec.pop("height", None)
-    spec.setdefault("params", []).append({"name": "height", "update": f"min(width * {H_PX / W_PX:.4f}, {MAP_MAX_H})"})
+    spec = zoomable(spec)
     if "wm_hatch" in spec["datasets"]:
         spec = use_static(spec, "wm_stripes", nd.static_url("wm_stripes", hatch_features))
     return spec
@@ -593,88 +626,6 @@ def buildup_map(y, selected, n):
     return world_map(buildup_info(y), selected, n, alt.Fill("fill:N", scale=None), BLD_TIP, "circle",
                      over=[home, home_dot, bubbles, labels], datasets={"wm_bubbles": rows},
                      hovers=(HOVER_BUBBLE, HOVER_LABEL))
-
-
-# ------------------------------------------------------------------ zoom window: the same map in deck.gl
-# Vega-Lite cannot zoom a map drawn with a projection, and Streamlit's fullscreen button only enlarges the same chart. The
-# "Zoom" button opens the map of the current mode and year in a large window drawn with deck.gl, whose flat
-# (orthographic) view zooms and pans natively: the same shapes in the same 960 × 423 map pixels, the same colours and
-# the same tooltip texts as the Vega map.
-def _rgba(h, a=255):
-    return _rgb(h) + [int(a)]
-
-
-def zoom_deck(y, mode, stripes, top_n, tint, highlight):
-    if mode == "Regimes":
-        info = regime_info(y)
-        col = dict(zip(BLD_DOMAIN, REG_COLS + [NODATA]))
-        fill = {i: col.get(r, NODATA) for i, r in info["Regime"].items()}
-        tip = {i: "\n".join(x for x in (r["Country"], r["Regime"], f"Democracy index {r['Democracy index']}"
-                                          if r["Democracy index"] else "", r["Armed conflict"], r["Arms imports"]) if x)
-               for i, r in info.iterrows()}
-    elif mode == "Arms flows":
-        info = flow_info(y, tint)
-        fill = info["fill"].to_dict()
-        tip = {i: f"{r['Country']}\nImports: {r['Imports']}\nExports: {r['Exports']}" for i, r in info.iterrows()}
-    else:
-        info = buildup_info(y)
-        fill = info["fill"].to_dict()
-        tip = {i: f"{r['Country']}\nReceived: {r['Received in 10 years']}" for i, r in info.iterrows()}
-    feats = [{**f, "properties": {"fill": _rgba(fill.get(f["iso3"], NODATA)), "tip": tip.get(f["iso3"], f["iso3"])}}
-             for f in shape_features()]
-    layers = [pdk.Layer("GeoJsonLayer", data=feats, filled=True, stroked=True,
-                        get_fill_color="properties.fill", get_line_color=_rgba(SURF), line_width_units=pdk.types.String("pixels"),
-                        get_line_width=0.6, pickable=True, auto_highlight=True, highlight_color=[240, 239, 236, 70])]
-    if mode == "Regimes" and stripes:
-        striped = {f"{i}:{'war' if c == 2 else 'minor'}": c for i, c in info["c"].items()
-                   if c > 0 and info.at[i, "Regime"] != "No regime data"}
-        lines = [{**f, "properties": {"op": 240 if striped[f["key"]] == 2 else 150, "w": 1.1 if striped[f["key"]] == 2 else .8}}
-                 for f in hatch_features() if f["key"] in striped]
-        layers.append(pdk.Layer("GeoJsonLayer", data=lines, filled=False, stroked=True,
-                                get_line_color="[240, 239, 236, properties.op]", line_width_units=pdk.types.String("pixels"),
-                                get_line_width="properties.w"))
-    if mode == "Arms flows":
-        a = pd.DataFrame(arc_rows(y, top_n, highlight, 0))
-        a = a[a["arc"] >= 0]
-        cols = {k: nd.supplier_colour(k) for k in SUP_ORDER[:-1]}
-        paths = [{"path": g.sort_values("t")[["x", "y"]].values.tolist(), "w": float(g["width"].iloc[0]),
-                  "col": _rgba(cols.get(g["Supplier"].iloc[0], nd.OTHER_COLOUR), 230 * float(g["op"].iloc[0])),
-                  "tip": f"{g['Delivery'].iloc[0]}\n{g['TIV'].iloc[0]}"} for _, g in a.groupby("arc")]
-        layers.append(pdk.Layer("PathLayer", data=paths, get_path="path", get_color="col",
-                                get_width="w", width_units=pdk.types.String("pixels"), cap_rounded=True, pickable=True))
-    if mode == "Arms build-up":
-        b = buildup_points(y)
-        col = dict(zip(BLD_DOMAIN, REG_COLS + [NO_REG]))
-        bub = [{"position": [float(r["x"]), float(r["y"])], "r": float(r["r_map"]),
-                "col": _rgba(col.get(r.get("Regime"), NO_REG), 230),
-                "tip": f"{r.get('Country', '')}\nReceived: {r.get('Received in 10 years', '')}"}
-               for r in b.sort_values("v", ascending=False).to_dict("records")]
-        layers.append(pdk.Layer("ScatterplotLayer", data=bub, get_position="position",
-                                get_radius="r", radius_units=pdk.types.String("common"), get_fill_color="col", stroked=True,
-                                get_line_color=[21, 21, 20, 255], line_width_min_pixels=0.8, pickable=True))
-    dots = [{"position": [float(PX.loc[i, "x"]), float(PX.loc[i, "y"])], "col": _rgba(fill.get(i, NODATA)),
-             "tip": tip.get(i, i)} for i in DOTS if i in PX.index and i not in RINGS]
-    layers.append(pdk.Layer("ScatterplotLayer", data=dots, get_position="position", get_radius=2.2,
-                            radius_units=pdk.types.String("pixels"), get_fill_color="col", stroked=True, get_line_color=_rgba(SURF),
-                            line_width_min_pixels=0.6, pickable=True))
-    view = pdk.View(type="OrthographicView", controller=True)
-    return pdk.Deck(layers=layers, views=[view], map_provider=None, map_style=None,
-                    initial_view_state=pdk.ViewState(target=[W_PX / 2, H_PX / 2, 0], zoom=0, min_zoom=-1, max_zoom=6),
-                    tooltip={"text": "{tip}"}, parameters={"clearColor": [0.07, 0.07, 0.06, 1]})
-
-
-@st.dialog("Zoom into the map", width="large")
-def zoom_dialog(y, mode, stripes, top_n, tint, highlight):
-    st.markdown(f"**{TITLES[mode]} in {y}**")
-    st.caption("Scroll or pinch to zoom, drag to move. Hover a country for its numbers.")
-    st.pydeck_chart(zoom_deck(y, mode, stripes, top_n, tint, highlight), height=560, key="wm_zoom_deck")
-
-
-def open_zoom():
-    """The Zoom button: stop Play and open the zoom window on the next full run (dialogs open outside the map card)."""
-    ss["playing"] = False
-    ss["_wm_zoom"] = True
-    ss["_wm_full"] = True
 
 
 BLD_ROW = alt.selection_point(name="bld_row", fields=["iso3", "n"], on="click", empty=False)
@@ -1012,8 +963,6 @@ def map_card():
         with modes.container(horizontal=True, horizontal_alignment="right"):
             st.segmented_control("Map shows", MODES, key="wm_mode", required=True, on_change=full_rerun,
                                  label_visibility="collapsed")
-            st.button("Zoom", icon=":material/zoom_in:", key="wm_zoom_btn", on_click=open_zoom,
-                      help="Open this map in a large window where you can zoom and move around")
         # the year bar, pinned to the bottom of the screen (st.bottom): Play, speed, year and period; the slider follows Play
         with year_bar:
             with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
@@ -1191,8 +1140,6 @@ st.caption("Regimes (V-Dem), armed conflicts (UCDP) and arms transfers (SIPRI), 
            "country for its card.")
 year_bar = st.bottom.container()  # filled by the map card, so Play and the year stay in view while scrolling
 map_card()
-if ss.pop("_wm_zoom", False):
-    zoom_dialog(ss["year"], mode, show_conflict, top_n, tint, highlight)
 
 
 # ------------------------------------------------------------------ main finding: the A1 regression of notebook 08

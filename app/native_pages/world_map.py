@@ -284,9 +284,15 @@ def hatch_features():
 # projections, so a hidden layer with x/y scales over the map frame (960 × 423 map pixels) carries an interval selection
 # bound to those scales (scroll to zoom, drag to move, double-click to reset), and the map's identity projection follows
 # its domains (wm_zoom_x, wm_zoom_y). The events only count when the chart's container is taller than the page ever
-# makes it (fullscreen), so on the page the wheel still scrolls the page and the map always shows the whole world.
-FULLSCREEN = "containerSize()[1] > 620"
-FS_EVENT = "peek(containerSize()) > 620"  # the same test inside an event filter, which takes neither signals nor brackets
+# makes the map (fullscreen), so on the page the wheel still scrolls the page and the map always shows the whole world.
+# On the page the container is exactly as tall as the map, min(width × 0.44, MAP_MAX_H), so "fullscreen" means 30 px
+# taller than that: h > MAP_MAX_H + 30, or h > width × 0.44 + 30. FS_EVENT is the same test for the event filters, which
+# take neither signals nor brackets nor commas: peek() is the last item (the height), peek(reverse()) the first (the width).
+_r = W_PX / H_PX
+FULLSCREEN = (f"(containerSize()[1] > {MAP_MAX_H + 30} || "
+              f"containerSize()[1] * {_r:.4f} - {30 * _r:.0f} > containerSize()[0])")
+FS_EVENT = (f"peek(containerSize()) > {MAP_MAX_H + 30} || "
+            f"peek(containerSize()) * {_r:.4f} - {30 * _r:.0f} > peek(reverse(containerSize()))")
 
 
 def zoomable(spec):

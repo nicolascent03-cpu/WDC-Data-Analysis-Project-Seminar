@@ -125,11 +125,11 @@ TERMS = [
 ]
 
 # FAQ themes: label, icon, one-line description
-THEMES = {
-    "data": ("About the data", ":material/database:", "Where the numbers come from and how they are counted."),
+THEMES = {  # in this order on the page: what people ask first after the talk comes first
+    "limits": ("What results mean", ":material/balance:", "The three answers, how to read them, and what they cannot tell."),
     "map": ("Reading the map", ":material/map:", "Colours, stripes, borders and the projection."),
     "use": ("Using the site", ":material/touch_app:", "Comparing countries and getting at the numbers."),
-    "limits": ("What results mean", ":material/balance:", "The three answers, how to read them, and what they cannot tell."),
+    "data": ("About the data", ":material/database:", "Where the numbers come from and how they are counted."),
 }
 
 # Pages the FAQ can point to (paths as registered in native_app.py)
@@ -274,17 +274,17 @@ def open_tab(tab):
 
 
 def term_list(items, key):
-    """Terms as a calm list in one reading column: the name in bold, a one- or two-sentence definition in normal
-    text, the source as a caption, and longer explanations folded into "More detail"."""
+    """Terms as cards in two columns: the name in bold, a one- or two-sentence definition, the source as a caption,
+    and longer explanations folded into "More detail". Short lines, and the page is half as long as one list."""
+    cols = st.columns(2, gap="medium")
     for k, (term, _, definition, source, more) in enumerate(items):
-        if k:
-            st.space("small")
         long_ = len(more) > 150  # a short extra sentence goes into the caption line; only long ones fold away
-        st.markdown(f"**{term}**  \n{definition}")
-        st.caption(" · ".join(x for x in (more if more and not long_ else "", source) if x))
-        if long_:
-            with st.expander("More detail", key=f"{key}_{k}", type="compact"):
-                st.markdown(more)
+        with cols[k % 2].container(border=True):
+            st.markdown(f"**{term}**  \n{definition}")
+            st.caption(" · ".join(x for x in (more if more and not long_ else "", source) if x))
+            if long_:
+                with st.expander("More detail", key=f"{key}_{k}", type="compact"):
+                    st.markdown(more)
 
 
 def faq_text(item):
@@ -317,8 +317,11 @@ def faq_item(item, key):
 
 
 def faq_list(items, key):
+    """The questions in two columns (left, right, left, ...), so the list is half as long."""
+    cols = st.columns(2, gap="medium")
     for k, item in enumerate(items):
-        faq_item(item, f"{key}_{k}")
+        with cols[k % 2]:
+            faq_item(item, f"{key}_{k}")
 
 
 panel = nd.load_panel()
@@ -363,37 +366,23 @@ t_about, t_gloss, t_faq = st.tabs(TABS, key="about_tab", on_change="rerun")
 
 # ---------------------------------------------------------------- how the numbers are built (as on the HTML page)
 with t_about:
-    # two columns of cards as the HTML page (.notes grid): status and main finding left, pipeline right
-    c_left, c_right = st.columns(2, gap="medium")
-    with c_left:
-        with st.container(border=True):
-            st.subheader("Where the numbers come from", anchor=False)
+    with st.container(border=True):
+        st.subheader("Where the numbers come from", anchor=False)
+        with st.container(horizontal=True, vertical_alignment="center"):
             st.markdown("Every figure comes from our notebooks 01 to 08, run on the original V-Dem, UCDP/PRIO and SIPRI "
-                        "downloads. The tables are in `data/clean/`.")
-            if nr.any_placeholder():
-                st.caption(":material/science: A regression result file is missing, so the Findings page shows placeholder "
-                           "numbers for it and says so.")
-        with st.container(border=True):
-            st.subheader("Main finding", anchor=False)
-            st.markdown(
-                "- A regression on all 281 conflict onsets (notebook 08, model A1), 1 to 10 years after each onset.\n"
-                "- Onset: a conflict year after two years without conflict.\n"
-                "- Arms imports of the 5 years before enter as one standardised number.\n"
-                "- Associations, not causes.")
-            with st.expander("Model details", icon=":material/functions:"):
-                st.markdown(
-                    "- Change: **y_k** = democracy(t+k) − democracy(t−1), k = 1 to 10.\n"
-                    "- **arms_z**: mean arms imports (log TIV) in the 5 years before onset, standardised (mean 0, sd 1).\n"
-                    "- Model: `y_k ~ onset + onset:arms_z + arms_z`, country and year fixed effects, standard errors "
-                    "clustered by country.\n"
-                    "- **b1** (onset): change at average arms imports. **b2** (onset:arms_z): difference per sd more arms.\n"
-                    "- The Findings page also shows a stacked event study, 10 years before to 10 years after onset.")
+                        "downloads. The tables are in `data/clean/`. The regression results and how they are built are on "
+                        "the Findings page.", width="stretch")
             try:
-                st.page_link("native_pages/findings.py", label="See the regression results", icon=":material/arrow_forward:")
+                st.page_link("native_pages/findings.py", label="Findings", icon=":material/arrow_forward:", width="content")
             except StreamlitAPIException:  # page run on its own, outside native_app.py's navigation
                 pass
-    with c_right:
-        with st.container(border=True):
+        if nr.any_placeholder():
+            st.caption(":material/science: A regression result file is missing, so the Findings page shows placeholder "
+                       "numbers for it and says so.")
+    # how the panel is built and what to keep in mind, side by side
+    c_left, c_right = st.columns(2, gap="medium")
+    with c_left:
+        with st.container(border=True, height="stretch"):
             st.subheader("Pipeline", anchor=False)
             st.markdown(
                 "- One country key (V-Dem code) for all three sources; 25 SIPRI names matched by hand, 6 left out (see Caveats).\n"
@@ -401,17 +390,18 @@ with t_about:
                 "- SIPRI deliveries summed per country and year; non-state recipients removed.\n"
                 "- Years without a delivery count as 0, years without a UCDP conflict as no conflict.\n"
                 "- Arms flows on the World map: only the largest deliveries of each year are drawn.")
-    with st.container(border=True):
-        st.subheader("Caveats", anchor=False)
-        st.markdown(
-            "- TIV (in millions) measures military capability transferred, not price.\n"
-            "- UCDP counts a conflict from 25 battle deaths a year.\n"
-            "- V-Dem scores are expert ratings: small yearly changes mean little.\n"
-            "- The map uses today's borders; some states appear under a successor's code, as in V-Dem (Russia for the "
-            "Soviet Union before 1991, Serbia for Yugoslavia, Germany for West Germany before 1990).\n"
-            "- Six SIPRI recipients are left out because they do not match one of today's countries clearly, and "
-            "matching them is beyond our expertise: Palestine, Czechoslovakia, Biafra, Katanga, Tonga and Western Sahara. "
-            "So Czechia shows no arms imports before 1993, although Czechoslovakia received some.")
+    with c_right:
+        with st.container(border=True, height="stretch"):
+            st.subheader("Caveats", anchor=False)
+            st.markdown(
+                "- TIV (in millions) measures military capability transferred, not price.\n"
+                "- UCDP counts a conflict from 25 battle deaths a year.\n"
+                "- V-Dem scores are expert ratings: small yearly changes mean little.\n"
+                "- The map uses today's borders; some states appear under a successor's code, as in V-Dem (Russia for the "
+                "Soviet Union before 1991, Serbia for Yugoslavia, Germany for West Germany before 1990).\n"
+                "- Six SIPRI recipients are left out because they do not match one of today's countries clearly, and "
+                "matching them is beyond our expertise: Palestine, Czechoslovakia, Biafra, Katanga, Tonga and Western Sahara. "
+                "So Czechia shows no arms imports before 1993, although Czechoslovakia received some.")
     st.subheader("Data sources", anchor=False)
     for col, (name, text, link) in zip(st.columns(3, border=True, gap="medium"), [
         ("UCDP/PRIO Armed Conflict v26.1", "Conflicts with at least 25 battle deaths in a year. Type and intensity per "
@@ -431,8 +421,7 @@ with t_about:
 
 # ---------------------------------------------------------------- glossary: one reading column, one category control
 with t_gloss:
-    text_col, _ = st.columns([3, 1])  # a comfortable line length, whitespace on the right
-    with text_col:
+    with st.container():
         query = st.text_input("Search", placeholder="Search terms and questions, e.g. war, TIV, autocracy",
                               icon=":material/search:", label_visibility="collapsed", key="g_query", width=420)
         q = query.strip().lower()
@@ -462,10 +451,9 @@ with t_gloss:
                 st.space("small")
             term_list([t for t in TERMS if t[1] == cat], f"g_{cat}")
 
-# ---------------------------------------------------------------- FAQ: one column of questions per theme
+# ---------------------------------------------------------------- FAQ: two columns of questions per theme
 with t_faq:
-    text_col, _ = st.columns([3, 1])
-    with text_col:
+    with st.container():
         theme = st.pills(
             "Theme", ["all", *THEMES], default="all", required=True, key="g_faq_theme", label_visibility="collapsed",
             format_func=lambda k: "All" if k == "all" else f"{THEMES[k][1]} {THEMES[k][0]}")

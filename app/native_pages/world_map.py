@@ -18,7 +18,6 @@ import pandas as pd
 import streamlit as st
 
 import native_data as nd
-import native_results as nr
 from native_yearbar import year_line
 from native_components.chord import chord_ring
 from native_components.chord import data as chord_data
@@ -152,6 +151,7 @@ with st.sidebar:
 
 # ------------------------------------------------------------------ chart helpers
 NO_REG = "#5b5850"
+ACC_BAR = "#8a857c"  # bars of the trend charts (grey, as the arms bars of Countries & compare)
 SURF = "#1a1a19"  # card surface: the borders between countries
 BLD_DOMAIN = REG_LABELS + ["No regime data"]
 
@@ -926,9 +926,105 @@ def river(key, series, y, label, share=False):
                        alt="River of time, 1950 to 2025. Click a year to show it.")
 
 
-def stat(col, label, value, help=None):
-    """A number with its label below, as the .stat blocks of the HTML version."""
-    col.markdown(f"**{value}**  \n:small[:gray[{label}]]", help=help)
+# ------------------------------------------------------------------ trends: the numbers of the year as small charts
+# Under the river, each mode shows two of its yearly numbers over 1950 to 2025 instead of a row of figures: the year
+# is a rule, its values are written at the rule. Built once per chart (steady), so Play only swaps the data.
+TREND_H = 110
+
+
+@st.cache_data
+def trend_tables():
+    """Per year: regime counts, arms imported and its largest importer, deliveries, transfers, top supplier and
+    recipient, the 10-year build-up split by regime and the number of countries that received major arms."""
+    rc = regime_counts()
+    t = pd.DataFrame(index=range(Y0, Y1 + 1))
+    t["dem"], t["aut"] = rc.get(2, 0) + rc.get(3, 0), rc.get(0, 0) + rc.get(1, 0)
+    imp = panel.groupby("year")["arms_imports_tiv"]
+    t["imported"] = imp.sum().reindex(t.index).fillna(0)
+    top = panel.loc[panel["arms_imports_tiv"] > 0].sort_values("arms_imports_tiv").groupby("year").tail(1).set_index("year")
+    t["top_imp"] = top["country_name"].reindex(t.index).fillna("–")
+    f = flows[flows["tiv"] > 0]
+    t["delivered"] = f.groupby("year")["tiv"].sum().reindex(t.index).fillna(0)
+    t["transfers"] = f.groupby("year").size().reindex(t.index).fillna(0)
+    named = f[~f["supplier"].map(nd.is_non_state)]
+    ts = named.groupby(["year", "supplier"])["tiv"].sum().reset_index().sort_values("tiv").groupby("year").tail(1).set_index("year")
+    t["top_sup"] = ts["supplier"].reindex(t.index).fillna("–")
+    tr = f.groupby(["year", "recipient_iso3"])["tiv"].sum().reset_index().sort_values("tiv").groupby("year").tail(1).set_index("year")
+    t["top_rec"] = tr["recipient_iso3"].map(lambda i: NAMES.get(i, i)).reindex(t.index).fillna("–")
+    b = nd.buildup_rows().reindex(t.index).fillna(0)
+    tot = b.sum(axis=1).replace(0, np.nan)
+    t["to_dem"] = ((b[2] + b[3]) / tot * 100).fillna(0)
+    t["to_aut"] = ((b[0] + b[1]) / tot * 100).fillna(0)
+    t["receivers"] = (nd.arms_rolling_hosted() > 0).sum(axis=1).reindex(t.index).fillna(0)
+    return t
+
+
+def trend_spec(names, colours, mark, y_title, y_format):
+    """Lines (or bars) of one or two series over 1950 to 2025, the year as a rule and its values written beside it."""
+    x = alt.X("year:Q", scale=alt.Scale(domain=[Y0 - .5, Y1 + .5], nice=False, zero=False),
+              axis=alt.Axis(values=list(range(1950, 2030, 10)), format="d", grid=False, title=None, labelColor=MUTED))
+    colour = alt.Color("series:N", scale=alt.Scale(domain=names, range=colours), legend=None)
+    yy = alt.Y("value:Q", axis=alt.Axis(title=y_title, tickCount=3, grid=True, domain=False, ticks=False,
+                                       format=y_format), scale=alt.Scale(nice=True, zero=True))
+    rows = alt.Chart(alt.NamedData("tr_rows"))
+    body = (rows.mark_bar(opacity=.75, width={"band": .8}) if mark == "bar"
+            else rows.mark_line(strokeWidth=1.8, interpolate="monotone")).encode(x=x, y=yy, color=colour)
+    now = alt.Chart(alt.NamedData("tr_now"))
+    rule = now.transform_filter("datum.k == 0").mark_rule(color=INK, strokeWidth=1.5).encode(x="year:Q")
+    dots = now.mark_circle(size=40, opacity=1, stroke=SURF, strokeWidth=1).encode(x="year:Q", y="value:Q", color=colour)
+    # the values of the year, beside the rule: on its right, or on its left near 2025 (alignment is data, see river())
+    # and above the point for the larger value, below it for the smaller, so two close values never overlap
+    texts = [now.transform_filter(f"datum.align == '{a}' && datum.pos == '{pos}'")
+             .mark_text(align=a, dx=6 if a == "left" else -6, dy=-7 if pos == "above" else 8, fontSize=8.4,
+                        fontWeight=500, color=INK)
+             .encode(x="year:Q", y="value:Q", text="text:N")
+             for a in ("left", "right") for pos in ("above", "below")]
+    return alt_finish(alt.layer(body, rule, dots, *texts).properties(padding={"left": 4, "right": 8, "top": 6, "bottom": 2}),
+                      TREND_H)
+
+
+def trend(key, title, series, colours, y, texts, mark="line", y_title=None, y_format="~s"):
+    """One trend chart: `series` maps a name to its yearly values; `texts` gives the text written at year `y`."""
+    names = list(series)
+    rows = [{"year": int(t), "series": n, "value": float(v)} for n in names for t, v in series[n].items()]
+    align = "right" if y > Y1 - 22 else "left"
+    vals = [float(series[n].get(y, 0)) for n in names]
+    now = [{"year": y, "series": n, "value": v, "text": texts[k], "align": align, "k": k,
+            "pos": "above" if v >= max(vals) else "below"} for k, (n, v) in enumerate(zip(names, vals))]
+    spec = steady(("trend", key), lambda: trend_spec(names, colours, mark, y_title, y_format),
+                  {"tr_rows": rows, "tr_now": now})
+    st.markdown(f"**{title}**")
+    st.vega_lite_chart(spec, key=key, width="stretch", alt=f"{title}, 1950 to 2025, with the chosen year marked")
+
+
+def trends(y):
+    """The two trend charts of the mode, side by side."""
+    t = trend_tables()
+    r = t.loc[y]
+    a, b = st.columns(2, gap="large")
+    if mode == "Arms flows":
+        with a:
+            trend("tr_delivered", "Major arms delivered, million TIV", {"Delivered": t["delivered"]}, [ACC_BAR], y,
+                  [f"{fmt(r['delivered'])} · top supplier {r['top_sup']}"], mark="bar")
+        with b:
+            trend("tr_transfers", "Transfers (supplier to recipient)", {"Transfers": t["transfers"]}, [INK2], y,
+                  [f"{int(r['transfers'])} · top recipient {r['top_rec']}"])
+    elif mode == "Arms build-up":
+        with a:
+            trend("tr_split", "Where the arms of 10 years went, % of million TIV",
+                  {"To democracies": t["to_dem"], "To autocracies": t["to_aut"]}, [REG_COLS[2], REG_COLS[1]], y,
+                  [f"{r['to_dem']:.0f}% to democracies", f"{r['to_aut']:.0f}% to autocracies"], y_format="d")
+        with b:
+            trend("tr_receivers", "Countries that received major arms in 10 years", {"Countries": t["receivers"]}, [INK2], y,
+                  [f"{int(r['receivers'])} countries"])
+    else:
+        with a:
+            trend("tr_regimes", "Democracies and autocracies, number of countries",
+                  {"Democracies": t["dem"], "Autocracies": t["aut"]}, [REG_COLS[2], REG_COLS[1]], y,
+                  [f"{int(r['dem'])} democracies", f"{int(r['aut'])} autocracies"])
+        with b:
+            trend("tr_imported", "Major arms imported, million TIV", {"Imported": t["imported"]}, [ACC_BAR], y,
+                  [f"{fmt(r['imported'])} · largest importer {r['top_imp']}"], mark="bar")
 
 
 def side_header(title, note):
@@ -1117,12 +1213,11 @@ def map_card():
                                         alt="The 10 largest arms suppliers in the chosen year")
                 elif mode == "Regimes":
                     rc = regime_counts().loc[y]
-                    side_header(f"Regimes in {y}", f"Number of countries ({int(rc.sum())} with data)")
+                    side_header(f"Regimes in {y}", f"Number of countries ({int(rc.sum())} with data) · "
+                                f"{int(g['conflict_active'].sum())} in armed conflict, "
+                                f"{int((g['max_intensity'] == 2).sum())} of them at war")
                     st.vega_lite_chart(regime_bars(y), key="reg_bars", width="stretch",
                                     alt="Bars of the number of countries per regime type in the year")
-                    a, b = st.columns(2)
-                    stat(a, "with armed conflict", int(g["conflict_active"].sum()))
-                    stat(b, "of them at war", int((g["max_intensity"] == 2).sum()))
                 else:
                     side_header(f"Largest build-ups, {y - 9}–{y}", "Million TIV received in 10 years")
                     v = nd.arms_rolling_hosted().loc[y]
@@ -1153,34 +1248,8 @@ def map_card():
                 river("riv_bld", {**{REG_LABELS[i]: b[i] for i in range(4)}, "No regime data": b[4]}, y,
                       f"{y} · {fmt(b.loc[y].sum())} million TIV received {y - 9}–{y}")
 
-        # numbers of the year
-        m = st.columns(4)
-        if mode == "Arms flows":
-            f = flows[(flows["year"] == y) & (flows["tiv"] > 0)]
-            ts = f[~f["supplier"].map(nd.is_non_state)].groupby("supplier")["tiv"].sum()
-            tr = f.groupby("recipient_iso3")["tiv"].sum()
-            stat(m[0], "million TIV delivered", fmt(f["tiv"].sum()))
-            stat(m[1], "transfers (supplier to recipient)", fmt(len(f)))
-            stat(m[2], f"top supplier ({fmt(ts.max())} million TIV)" if len(ts) else "top supplier", ts.idxmax() if len(ts) else "–")
-            stat(m[3], f"top recipient ({fmt(tr.max())} million TIV)" if len(tr) else "top recipient",
-                 NAMES.get(tr.idxmax(), tr.idxmax()) if len(tr) else "–")
-        elif mode == "Arms build-up":
-            row = nd.buildup_rows().loc[y]
-            tot = row.sum()
-            v = nd.arms_rolling_hosted().loc[y]
-            stat(m[0], f"million TIV received worldwide, {y - 9}–{y}", fmt(tot))
-            stat(m[1], "countries that received major arms", int((v > 0).sum()))
-            stat(m[2], f"went to democracies (regime in {y})", pct(row[2] + row[3], tot))
-            stat(m[3], f"went to autocracies (regime in {y})", pct(row[0] + row[1], tot))
-        else:
-            rc = regime_counts().loc[y]
-            top = g.nlargest(1, "arms_imports_tiv")
-            has_top = len(top) and top["arms_imports_tiv"].iloc[0] > 0
-            stat(m[0], "democracies", int(rc.get(2, 0) + rc.get(3, 0)))
-            stat(m[1], "autocracies", int(rc.get(0, 0) + rc.get(1, 0)))
-            stat(m[2], "million TIV of major arms imported", fmt(g["arms_imports_tiv"].sum()))
-            stat(m[3], f"largest importer ({fmt(top['arms_imports_tiv'].iloc[0])} million TIV)" if has_top else "largest importer",
-                 top["country_name"].iloc[0] if has_top else "–")
+        # the numbers of the year, as two charts over time
+        trends(y)
 
         st.caption(NOTES[mode])
         num = st.expander("Show the numbers", on_change="rerun", key="wm_numbers")
@@ -1252,50 +1321,14 @@ def warm_specs():
 
 
 
-# ------------------------------------------------------------------ main finding: the A1 regression of notebook 08
-# (arms imports before the onset enter the model as one standardised variable)
-res, res_src = nr.load("reg_results")
-a1 = nr.a1_main(res)
-with st.container(border=True):
-    txt, chart = st.columns([1, 1.5], gap="large")
-    with txt:
-        st.markdown(":primary[:small[**MAIN FINDING**]]")
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.subheader("Democracy after a conflict starts", anchor=False, width="content",
-                         help="Regression (model A1 of notebook 08): change in the democracy index k years after a conflict "
-                              "starts, compared with the year before. Arms imports of the 5 years before the onset enter as "
-                              "one continuous, standardised variable (onset × arms imports), with country and year fixed "
-                              "effects. Shaded: 95% confidence band; below zero = less democratic than just before the "
-                              "conflict.")
-            if res_src == "demo":
-                st.badge("Placeholder", icon=":material/science:", color="orange")
-        st.markdown("**Arms imports before a conflict make no clear difference to what happens to democracy after it.**")
-        sentence = nr.a1_sentence(a1, k=5)
-        if sentence:
-            st.markdown(sentence)
-        if res_src == "demo":
-            st.caption(":material/science: " + nr.PLACEHOLDER_TEXT)
-        if st.button("See the regression results", icon=":material/arrow_forward:", type="tertiary", key="wm_to_findings"):
-            st.switch_page("native_pages/findings.py")
-    with chart:
-        if a1.empty:
-            st.info("Not available yet: the A1 models of notebook 08 have not been run.", icon=":material/hourglass_empty:")
-        else:
-            st.markdown(nr.a1_legend())
-            st.altair_chart(nr.a1_chart(a1, height=320), key="wm_finding", width="stretch",
-                            alt="Change in the democracy index 1 to 10 years after a conflict starts: average arms imports "
-                                "and one standard deviation more")
-    if not a1.empty:
-        with st.expander("Show the numbers"):
-            st.dataframe(pd.DataFrame({
-                "Years after onset": a1["k"],
-                "Average arms imports": [nr.sgn(v) for v in a1["b1"]],
-                "95% CI": [nr.ci_text(a, b) for a, b in zip(a1["b1_lo"], a1["b1_hi"])],
-                "Per sd more arms imports": [nr.sgn(v) for v in a1["b2"]],
-                "95% CI ": [nr.ci_text(a, b) for a, b in zip(a1["b2_lo"], a1["b2_hi"])],
-                "One sd more, in total": [nr.sgn(v) for v in a1["sum"]],
-                "Country-years": a1["n_obs"], "Countries": a1["n_countries"],
-            }), hide_index=True, height=250)
+# ------------------------------------------------------------------ the results: a link to Findings (the page that has them)
+with st.container(horizontal=True, vertical_alignment="center"):
+    st.markdown(":primary[:small[**MAIN FINDING**]]", width="content")
+    st.markdown("Democracy falls slowly behind after a conflict starts; arms imports make no clear difference.",
+                width="stretch")
+    if st.button("See the findings", icon=":material/arrow_forward:", type="tertiary", key="wm_to_findings"):
+        st.switch_page("native_pages/findings.py")
+st.divider()
 
 # ------------------------------------------------------------------ data sources
 head, link = st.columns([3, 1], vertical_alignment="bottom")

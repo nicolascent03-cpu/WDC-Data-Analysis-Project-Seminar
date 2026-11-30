@@ -29,6 +29,28 @@ the Streamlit app.
 - **Full size button on the World map:** the map fills the window, zoom is on, and the year bar stays at the bottom. Streamlit's own fullscreen view covers the year bar and cannot be changed without CSS.
 - **Menu order:** Start, World map, Countries & compare, Findings, About the data. The Start page buttons follow the same order.
 
+**Clearer pages, more charts:**
+- **World map:**
+  - The row of yearly numbers under the river became two small charts over 1950 to 2025 per mode, with the year marked and its values written at the mark:
+    - Regimes: democracies vs. autocracies, and major arms imported with the largest importer.
+    - Arms flows: arms delivered with the top supplier, and transfers with the top recipient.
+    - Arms build-up: where the arms of 10 years went, and how many countries received them.
+  - The conflict counts moved into the header of the regime bars.
+  - The main-finding card at the bottom became a one-line link to Findings.
+- **Findings:**
+  - The long caption became one line of short facts, with the explanation in its ⓘ.
+  - Each question has one "Details" fold-out with tabs (Model, Numbers, Each term separately, What notebook 08 concludes) instead of up to three fold-outs.
+  - The event study and the question 2 chart are shorter.
+  - In question 3 the supplier chart has the height of the regression and a y-axis title.
+- **About the data:**
+  - The "Main finding" box is gone; a link to Findings replaces it.
+  - Pipeline and Caveats sit side by side.
+  - The glossary shows the terms as cards in two columns.
+  - The FAQ uses the full width in two columns, starting with "What results mean".
+- **Tested in the browser:** every page and mode. No chart is redrawn during Play, and nothing fades.
+
+**Why:** "what more fixes can be done to archieve goal of: clearer more space more charts when sometimes theres like only numbers changing over the years [...] and generally the findings and glossary and faq page can be cleaner and more legible as well" and "Yes, start it".
+
 **Consistency check before the presentation** (slides, website, data, notebooks and git compared):
 - **About the data:**
   - The pipeline said "31 SIPRI names matched by hand". Notebook 01 found 31 unmatched names, matched 25 by hand and left 6 out; it now says so.

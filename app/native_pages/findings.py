@@ -38,12 +38,6 @@ def takeaway(text):
     st.markdown(f"**{text}**")
 
 
-def notebook_note(part, text):
-    """The interpretation written in notebook 08, folded away under the chart."""
-    with st.expander(f"What notebook 08 concludes (Part {part})", icon=":material/menu_book:"):
-        st.markdown(text)
-
-
 def legend_line(items):
     """A one-line colour legend in Markdown, as the legends of the HTML version: (name, colour, symbol) items."""
     return ":small[" + " ".join(f':color[{sym}]{{foreground="{c}"}} {n.replace(" ", chr(160))}'
@@ -168,7 +162,7 @@ def es_chart(groups):
     hit = hover_columns(tips, "x0", "x1", tip)
     chart = alt.layer(pre, zero, band, line, dots, ref, start, labels, hit).properties(
         padding={"left": 4, "right": 8, "top": 24, "bottom": 4})
-    return finish(chart, 340)
+    return finish(chart, 240)
 
 
 def es_table():
@@ -273,7 +267,8 @@ def sup_chart():
               axis=alt.Axis(values=list(range(1950, 2030, 10)), format="d", grid=False))
     ys = alt.Scale(domain=[0, 1], nice=False)
     lines = alt.Chart(long).mark_line(strokeJoin="round").encode(
-        x=x, y=alt.Y("v:Q", scale=ys, title=None, axis=alt.Axis(values=[0, .25, .5, .75, 1], grid=True, labelExpr="format(datum.value, '~g')")),
+        x=x, y=alt.Y("v:Q", scale=ys, title="Supplier democracy, 0 to 1",
+                     axis=alt.Axis(values=[0, .5, 1], grid=True, labelExpr="format(datum.value, '~g')")),
         color=alt.Color("Series:N", legend=None, scale=alt.Scale(domain=list(names.values()),
                                                                  range=[nr.INK, nr.REG_COLS[3], nr.REG_COLS[0]])),
         strokeWidth=alt.condition("datum.key == 'all'", alt.value(2.4), alt.value(1.5)),
@@ -294,7 +289,7 @@ def sup_chart():
                                            alt.Tooltip("a:N", title="All recipients"),
                                            alt.Tooltip("d:N", title="Democratic recipients"),
                                            alt.Tooltip("u:N", title="Autocratic recipients")])
-    return finish(alt.layer(lines, rule, lab, hit).properties(padding={"left": 4, "right": 8, "top": 24, "bottom": 4}), 480)
+    return finish(alt.layer(lines, rule, lab, hit).properties(padding={"left": 4, "right": 8, "top": 24, "bottom": 4}), 200)
 
 
 
@@ -347,17 +342,30 @@ def summary():
                 None if c3 is None else ci_txt(c3["ci_low"], c3["ci_high"]))
     a1k1 = term("A1_k1", "onset")
     if a1k1 is not None:
-        st.caption(f"{N_ONSETS} conflict onsets in {int(a1k1['n_countries'])} countries, 1950 to 2025, on the democracy "
-                   f"index from 0 to 1. The panel has {len(nd.load_panel()):,} country-years; the regressions use "
-                   f"{int(a1k1['n_obs']):,} (one year after onset) and fewer for later years, because each country's first "
-                   "5 years have no 5-year arms history yet and its last years have no later democracy value.")
+        st.caption(f"{N_ONSETS} conflict onsets · {int(a1k1['n_countries'])} countries · 1950 to 2025 · democracy index "
+                   f"from 0 to 1 · regressions on {int(a1k1['n_obs']):,} of {len(nd.load_panel()):,} country-years",
+                   help=f"The panel has {len(nd.load_panel()):,} country-years. The regressions use {int(a1k1['n_obs']):,} "
+                        "one year after onset and fewer for later years, because each country's first 5 years have no "
+                        "5-year arms history yet and its last years have no later democracy value.")
 
 
-def estimate(latex, lines):
-    """What a question's model estimates: the equation and what its parts mean, folded away."""
-    with st.expander("What we estimate", icon=":material/functions:"):
-        st.latex(latex)
-        st.markdown(lines)
+def details(latex, lines, table=None, note=None, extra=None):
+    """Everything behind a question in one fold-out, with a tab each: the model (equation and what its parts mean),
+    the numbers, more charts (`extra`: (tab name, function)) and what notebook 08 concludes."""
+    tabs = [("Model", None)] + ([("Numbers", None)] if table is not None else []) + ([extra] if extra else []) \
+        + ([("What notebook 08 concludes", None)] if note else [])
+    with st.expander("Details", icon=":material/menu_book:"):
+        for (name, draw), tab in zip(tabs, st.tabs([n for n, _ in tabs])):
+            with tab:
+                if name == "Model":
+                    st.latex(latex)
+                    st.markdown(lines)
+                elif name == "Numbers":
+                    st.dataframe(table, hide_index=True)
+                elif draw is not None:
+                    draw()
+                else:
+                    st.markdown(note)
 
 
 # ------------------------------------------------------------------ 1. what happens to democracy (event study, A3)
@@ -381,46 +389,42 @@ def q1_card():
         else:
             st.altair_chart(chart, key="fd_es", width="stretch",
                             alt="Event study: democracy index from 10 years before to 10 years after conflict onset")
-        estimate(r"\text{democracy}_{s,i,t} = \sum_{e=-10,\; e \neq -1}^{10} \beta_e \, D^{\,e}_{s,i,t}"
+        details(r"\text{democracy}_{s,i,t} = \sum_{e=-10,\; e \neq -1}^{10} \beta_e \, D^{\,e}_{s,i,t}"
                  r" + \alpha_{s,i} + \lambda_{s,t} + \varepsilon_{s,i,t}",
                  "- One **stack** *s* per conflict onset: the onset country and the **clean controls**, countries with no "
                  "conflict in the same 21 years.\n"
                  "- $D^{\\,e}$ = 1 for the onset country *e* years from its onset; **β_e** is how far its democracy index "
                  "is from the controls, against the year before onset (e = −1).\n"
                  "- Stack-by-country (α) and stack-by-year (λ) fixed effects, standard errors clustered by country. "
-                 "Notebook 08, A3.")
-        with st.expander("Show the numbers"):
-            st.dataframe(es_table(), hide_index=True)
-        if es_src == "real":
-            notebook_note("A", "Before the onset, the democracy index of onset countries moves in parallel with the clean "
+                 "Notebook 08, A3.", table=es_table(),
+                note=None if es_src != "real" else ("Before the onset, the democracy index of onset countries moves in parallel with the clean "
                           "controls (all ten leads between −0.006 and +0.004, intervals including zero), so there is no sign "
                           "of a pre-trend. After the onset it falls behind the controls: by about 0.013 after 4 to 5 years "
                           "and about 0.018 to 0.025 after 6 to 9 years, where the 95% intervals no longer include zero. This "
                           "fits conflict onsets being followed by a small, slow decline in democracy, but other shocks around "
-                          "the onset could explain part of it.")
+                          "the onset could explain part of it."))
 
 
 # ------------------------------------------------------------------ 2. do arms imports change it (A1)
 def terms_detail():
-    """b1 and b2 of A1 as separate charts, one scale for both."""
+    """b1 and b2 of A1 as separate charts, one scale for both (the "Each term separately" tab of Details)."""
     p1 = nr.a1_points(res, "onset") if res is not None else pd.DataFrame()
     p2 = nr.a1_points(res, "onset:arms_z") if res is not None else pd.DataFrame()
     if p1.empty and p2.empty:
         return
-    with st.expander("Show each term separately", icon=":material/bar_chart:"):
-        both = pd.concat([p1, p2])
-        scale = nice(min(0, both["ci_low"].min()), max(0, both["ci_high"].max()), 4)
-        k1 = max(10, int(both["k"].max()))
-        c1, c2 = st.columns(2, gap="medium")
-        for col, pts, colour, title, name, what in [
-            (c1, p1, nr.ACCENT, "Change after an onset (b1)", "onset", "Change after onset"),
-            (c2, p2, nr.HI, "Extra change per sd of arms imports (b2)", "onset:arms_z", "Extra change per sd of arms imports"),
-        ]:
-            with col:
-                st.markdown(f"**{title}**")
-                if not pts.empty:
-                    st.altair_chart(k_chart(pts, colour, what, scale, k1), key=f"fd_k_{name}", width="stretch",
-                                    alt=f"{what} for k = 1 to {k1} years after onset")
+    both = pd.concat([p1, p2])
+    scale = nice(min(0, both["ci_low"].min()), max(0, both["ci_high"].max()), 4)
+    k1 = max(10, int(both["k"].max()))
+    c1, c2 = st.columns(2, gap="medium")
+    for col, pts, colour, title, name, what in [
+        (c1, p1, nr.ACCENT, "Change after an onset (b1)", "onset", "Change after onset"),
+        (c2, p2, nr.HI, "Extra change per sd of arms imports (b2)", "onset:arms_z", "Extra change per sd of arms imports"),
+    ]:
+        with col:
+            st.markdown(f"**{title}**")
+            if not pts.empty:
+                st.altair_chart(k_chart(pts, colour, what, scale, k1), key=f"fd_k_{name}", width="stretch",
+                                alt=f"{what} for k = 1 to {k1} years after onset")
 
 
 def q2_card():
@@ -437,10 +441,10 @@ def q2_card():
                  if b2 is not None and not clear(b2) else "Arms imports before the conflict go with a different change.")
         st.markdown(nr.a1_sentence(main, 5))
         st.markdown(nr.a1_legend())
-        st.altair_chart(nr.a1_chart(main, 280), key="fd_main", width="stretch",
+        st.altair_chart(nr.a1_chart(main, 220), key="fd_main", width="stretch",
                         alt="Change in the democracy index 1 to 10 years after conflict onset, at average arms imports "
                             "and at one standard deviation more arms imports")
-        estimate(r"y^{(k)}_{i,t} = \beta_1\,\text{onset}_{i,t} + \beta_2\,\text{onset}_{i,t}\times\text{arms}^{z}_{i,t}"
+        details(r"y^{(k)}_{i,t} = \beta_1\,\text{onset}_{i,t} + \beta_2\,\text{onset}_{i,t}\times\text{arms}^{z}_{i,t}"
                  r" + \gamma\,\text{arms}^{z}_{i,t} + \alpha_i + \lambda_t + \varepsilon_{i,t}",
                  "- $y^{(k)}$ = democracy index *k* years after *t* minus the year before *t*, one regression for each "
                  "k = 1 to 10.\n"
@@ -448,16 +452,15 @@ def q2_card():
                  "- **arms_z** = mean log arms imports of the 5 years before, standardised (mean 0, sd 1): one "
                  "continuous number, no cut-off between groups.\n"
                  "- **β₁**: change at average arms imports; **β₂**: difference per sd more arms. Country (α) and year (λ) "
-                 "fixed effects, standard errors clustered by country. Notebook 08, A1.")
-        terms_detail()
-        if res_src == "real":
-            notebook_note("A", "In the years after a conflict onset, the democracy index of a country with average arms "
+                 "fixed effects, standard errors clustered by country. Notebook 08, A1.",
+                extra=("Each term separately", terms_detail),
+                note=None if res_src != "real" else ("In the years after a conflict onset, the democracy index of a country with average arms "
                           "imports is slightly lower than in other countries in the same year, by about 0.005 to 0.011 points "
                           "on the 0 to 1 scale. For countries that imported one standard deviation more arms in the five "
                           "years before the onset, the estimate is slightly positive in the first five years (about +0.001 to "
                           "+0.011), but from about k = 7 the two lines are almost identical. All 95% confidence intervals "
                           f"include zero at every horizon: with {N_ONSETS} onsets and a democracy index that changes slowly, "
-                          "the data are not precise enough to show a clear difference.")
+                          "the data are not precise enough to show a clear difference."))
 
 
 # ------------------------------------------------------------------ 3. does it matter who supplied them (C3)
@@ -482,14 +485,6 @@ def q3_card():
                             help=dict((t, d) for _, t, d in nr.FOREST).get("Who supplied the arms (C)"))
                 st.altair_chart(forest(rows), key="fd_forest_C", width="stretch",
                                 alt="Supplier democracy before onset and the change in democracy after it, with 95% intervals")
-                estimate(r"y^{(k)}_{i,t} = \beta_1\,\text{onset} + \beta_2\,\text{onset}\times\text{arms}^{z} + "
-                         r"\beta_3\,\text{onset}\times\text{supdem} + \gamma\,\text{arms}^{z} + \delta\,\text{supdem}"
-                         r" + \alpha_i + \lambda_t + \varepsilon_{i,t}",
-                         "- The model of question 2 plus **supdem**: how democratic the suppliers of the 5 years before "
-                         "were (0 = all autocracies, 1 = all democracies), weighted by TIV.\n"
-                         "- **β₃**: the difference between arms only from democracies and only from autocracies, for k = 5 "
-                         "and 10.\n"
-                         "- Only countries that imported arms in those 5 years. Notebook 08, C3.")
         with right:
             if sup is None or sup.empty:
                 st.info("Not available yet: the supplier table of notebook 08 does not exist.", icon=":material/hourglass_empty:")
@@ -500,16 +495,26 @@ def q3_card():
                 st.altair_chart(sup_chart(), key="fd_sup", width="stretch",
                                 alt="Mean democracy of arms suppliers per year, 1950 to 2025")
         c3_10 = term("C3_k10", "onset:sup_dem_pre5")
+        # the numbers from reg_results.csv, so they always match the card above
+        note = None
         if res_src == "real" and c3 is not None and c3_10 is not None:
-            # the numbers from reg_results.csv, so they always match the card above
-            notebook_note("C", "Countries whose arms in the five years before a conflict came mostly from democratic "
-                          "suppliers show about the same change in democracy after onset as countries supplied mostly by "
-                          f"autocracies: {nr.sgn(c3['coef'])} after 5 years (95% CI {ci_txt(c3['ci_low'], c3['ci_high'])}) "
-                          f"and {nr.sgn(c3_10['coef'])} after 10 years ({ci_txt(c3_10['ci_low'], c3_10['ci_high'])}), "
-                          "comparing countries with similar amounts of arms imports. Both intervals include zero and "
-                          "are wide, so a modest difference in either direction cannot be ruled out. The sample is the 243 "
-                          "onsets in countries that imported arms in the five years before, and supplier democracy may go "
-                          "along with other things, such as Cold War alignment, that the model does not capture.")
+            note = ("Countries whose arms in the five years before a conflict came mostly from democratic "
+                    "suppliers show about the same change in democracy after onset as countries supplied mostly by "
+                    f"autocracies: {nr.sgn(c3['coef'])} after 5 years (95% CI {ci_txt(c3['ci_low'], c3['ci_high'])}) "
+                    f"and {nr.sgn(c3_10['coef'])} after 10 years ({ci_txt(c3_10['ci_low'], c3_10['ci_high'])}), "
+                    "comparing countries with similar amounts of arms imports. Both intervals include zero and "
+                    "are wide, so a modest difference in either direction cannot be ruled out. The sample is the 243 "
+                    "onsets in countries that imported arms in the five years before, and supplier democracy may go "
+                    "along with other things, such as Cold War alignment, that the model does not capture.")
+        details(r"y^{(k)}_{i,t} = \beta_1\,\text{onset} + \beta_2\,\text{onset}\times\text{arms}^{z} + "
+                r"\beta_3\,\text{onset}\times\text{supdem} + \gamma\,\text{arms}^{z} + \delta\,\text{supdem}"
+                r" + \alpha_i + \lambda_t + \varepsilon_{i,t}",
+                "- The model of question 2 plus **supdem**: how democratic the suppliers of the 5 years before "
+                "were (0 = all autocracies, 1 = all democracies), weighted by TIV.\n"
+                "- **β₃**: the difference between arms only from democracies and only from autocracies, for k = 5 "
+                "and 10.\n"
+                "- Only countries that imported arms in those 5 years. Notebook 08, C3.",
+                note=note)
 
 
 def more_models():

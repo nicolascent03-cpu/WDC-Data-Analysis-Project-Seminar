@@ -40,6 +40,12 @@ the Streamlit app.
   - The river's headline is only centred where it has room.
   - Locally every chart now shows every year at 2× and never changes size.
 
+- **Play adapts to the server.**
+  - The app measures how long a Play step takes, and the time per year is never shorter than 1.3 times that (at most 2 s).
+  - If the steps turn out slower while playing, the interval is recalculated once.
+  - Locally nothing changes. On the slower online server Play runs a little slower instead of cutting steps off.
+- **warm_specs fixed:** it used the old cache keys, so every full rerun rebuilt the data of all three maps for nothing.
+
 **Why:** "still doing it, is there no fix??".
 
 **Trend charts without lag or squeezing:**

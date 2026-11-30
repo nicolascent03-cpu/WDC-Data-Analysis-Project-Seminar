@@ -12,6 +12,7 @@ screen with st.bottom. The main finding and the data sources below are outside t
 import json
 import os
 import re
+import time
 
 import altair as alt
 import numpy as np
@@ -32,9 +33,16 @@ TITLES = {"Regimes": "Regimes and conflicts", "Arms flows": "Arms deliveries", "
 PERIOD_SPACE = 255  # px left empty in the year bar where the period buttons (1950–2025, Cold War, Since 1992) were
 SPEEDS = {"0.5×": 0.5, "1×": 1.0, "2×": 2.0}
 PACE = {"Regimes": 0.6, "Arms flows": 1.5, "Arms build-up": 1.0}  # seconds per year at 1×, calmer for the busier maps
-# no Play step faster than this: on the online server a step takes about 0.3 s, and a step that starts before the last
-# one is done cuts it off, so the charts at the bottom of the map card were not drawn and skipped years
+# no Play step faster than this, and never faster than the server can draw one: a step that starts before the last one
+# is done cuts it off, so on the slower online server the charts at the bottom of the map card were not drawn and
+# skipped years
 MIN_STEP = 0.45
+
+
+def play_interval():
+    """Seconds per year while playing: the pace of the mode and speed, but at least MIN_STEP and at least 1.3 times
+    what a step has been taking on this server (measured in map_card), at most 2 s."""
+    return max(MIN_STEP, PACE[mode] / SPEEDS[speed], min(2.0, 1.3 * ss.get("_wm_step_s", 0)))
 MAP_H = 300           # nominal map height (bubble sizes, side panel); the drawn map follows its width (MAP_HEIGHT)
 SIDE_H = MAP_H + 40   # side panel: as tall as the map plus its badge line
 MAP_MAX_H = 560       # the map never gets taller than this on very wide screens
@@ -1246,8 +1254,24 @@ def buildup_row_clicked():
 
 
 # ------------------------------------------------------------------ the map card (re-run on its own while playing)
-@st.fragment(run_every=max(MIN_STEP, PACE[mode] / SPEEDS[speed]) if ss["playing"] else None)
+ss["_wm_interval"] = play_interval()
+
+
+@st.fragment(run_every=ss["_wm_interval"] if ss["playing"] else None)
 def map_card():
+    """The map card, timed: how long a step takes here sets how fast Play may go (see play_interval)."""
+    t0 = time.perf_counter()
+    playing = ss["playing"]
+    draw_map_card()  # a rerun or a page switch inside it ends the run here, so only complete steps are measured
+    if playing:  # only Play steps count (the first load of a page is much slower and would slow Play for nothing)
+        took = time.perf_counter() - t0
+        ss["_wm_step_s"] = .6 * ss.get("_wm_step_s", took) + .4 * took  # a running average of the last steps
+        # steps slower than the interval allows: the next run is a full one, which sets the slower interval
+        if 1.3 * ss["_wm_step_s"] > 1.15 * ss.get("_wm_interval", 0) and ss["_wm_interval"] < 2.0:
+            ss["_wm_full"] = True
+
+
+def draw_map_card():
     if ss.pop("_wm_go", None):
         st.switch_page(COMPARE)
     if ss.pop("_wm_full", False):  # a click picked a year or a country: redraw the sidebar too (outside this fragment)
@@ -1449,14 +1473,19 @@ def warm_specs():
     """Build the specs of the modes not shown yet, once per server and after the page is drawn, so the first switch
     to a mode is as quick as every later one (building them on the switch made that run slow enough to fade)."""
     store, y, n = _specs(SPEC_VERSION), ss["year"], ""  # n is only data (the click counter), any value builds the same spec
-    if ("map", "regimes") not in store:
+    # the keys as steady() stores them (the map's includes the full-size view): with the wrong keys this built all
+    # three maps' data again on every full run
+    if ("map", "regimes", BIG) not in store:
         regimes_map(y, True, None, n)
-        regime_bars(y)
-    if ("map", "flows") not in store:
+    if ("map", "flows", BIG) not in store:
         flows_map(y, 25, True, None, None, n)
-        supplier_top(y)
-    if ("map", "buildup") not in store:
+    if ("map", "buildup", BIG) not in store:
         buildup_map(y, None, n)
+    if "reg_bars" not in store:
+        regime_bars(y)
+    if "sup_top" not in store:
+        supplier_top(y)
+    if "bld_top" not in store:
         buildup_top(y, n)
     chord_data.slot_max()  # the chord ring's fixed slots, from all years (0.3 s, once)
     for key, (names, colours, unit) in RIVERS.items():

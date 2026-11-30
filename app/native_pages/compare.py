@@ -16,6 +16,7 @@ which flickered on every Play step).
 """
 
 import json
+import os
 
 import altair as alt
 import numpy as np
@@ -276,20 +277,62 @@ def yr_x(field, a, b, axis=True, top=False, step=None, pad=.5):
     return alt.X(f"{field}:Q", scale=alt.Scale(domain=[a - pad, b + pad], nice=False, zero=False), axis=ax)
 
 
-YR = "yr"  # Vega parameter holding the year
+YEAR_DS = "cc_year"  # the year, as a one-row dataset: the one thing that changes on a Play step
 
 
 def year_rule(width=1.5):
-    """The year as its own layer, at the parameter "yr": a chart is built once, and a new year only changes that
-    parameter (`at_year`), so Vega redraws the marks in place and the chart does not flicker."""
-    return alt.Chart().mark_rule(color=ACCENT, strokeWidth=width).encode(x=alt.datum(alt.expr(YR), type="quantitative"))
+    """The year as its own layer, read from the dataset "cc_year": a chart's spec stays the same from year to year
+    and a new year only swaps that one row (show()), so Vega moves the rule without drawing the chart anew. (It used
+    to be a parameter in the spec: every year was then a new spec, and Streamlit drew almost every chart anew.)"""
+    return alt.Chart(alt.NamedData(YEAR_DS)).mark_rule(color=ACCENT, strokeWidth=width).encode(
+        x=alt.X("yr:Q", title=None))
 
 
-def at_year(chart, y):
-    """A copy of a (cached) chart with the year parameter set; the cached chart itself is not changed."""
-    c = chart.copy(deep=False)
-    c.params = ([] if c.params is alt.Undefined else list(c.params)) + [alt.VariableParameter(name=YR, value=int(y))]
-    return c
+# ------------------------------------------------------------------ fixed specs, data-only updates
+# Converting an Altair chart to its Vega-Lite spec (to_dict, with validation) took about 1.3 s per Play step for the
+# ten charts of a group, long enough for Streamlit to fade the page. Each chart is converted once (its object is
+# cached by st.cache_resource, so it is the same object on every run) and reused; per step only small datasets change.
+@st.cache_resource
+def _spec_store(version):
+    """One store per version of this file (Streamlit Cloud runs new code without a restart)."""
+    return {}
+
+
+SPEC_VERSION = os.path.getmtime(__file__)
+
+
+def spec_of(chart):
+    """The Vega-Lite spec of a chart object, converted once. The store keeps the object itself, so its id cannot be
+    reused by another chart while the entry exists."""
+    store = _spec_store(SPEC_VERSION)
+    hit = store.get(id(chart))
+    if hit is None or hit[0] is not chart:
+        if len(store) > 400:
+            store.clear()
+        hit = store[id(chart)] = (chart, chart.to_dict())
+    return hit[1]
+
+
+def swapped(key, data):
+    """Named datasets for chart `key`, each with a marker so the browser swaps exactly those whose values changed:
+    Streamlit's browser side swaps a chart's data only when the data's "hash" (its shape and byte size, not its
+    values) changes. The marker's length steps through 97 lengths when the values change and stays put when not."""
+    out = {}
+    for name, rows in data.items():
+        flag = f"_cc_size_{key}_{name}"
+        digest = hash(repr(rows))
+        last = ss.get(flag)
+        count = last[1] if last and last[0] == digest else (last[1] + 1 if last else 0)
+        ss[flag] = (digest, count)
+        out[name] = [{**rows[0], "_size": "x" * (8 * (count % 97))}] + rows[1:] if rows else rows
+    return out
+
+
+def show(chart, key, y, **kwargs):
+    """Draw a cached timeline chart at year `y`: its fixed spec, and the year as data."""
+    spec = dict(spec_of(chart))
+    spec["datasets"] = {**spec.get("datasets", {}), **swapped(key, {YEAR_DS: [{"yr": int(y)}]})}
+    st.vega_lite_chart(spec, key=key, width="stretch", **kwargs)
 
 
 def scroll_box(height_px, limit):
@@ -573,8 +616,8 @@ def scatter_compare(isos, a, b, y, follow, full, whole=False):
 
 # ------------------------------------------------------------------ timelines
 # Data is cached per selection and period (st.cache_data). The finished charts are cached too (st.cache_resource, so
-# they are not copied on every run) without the year: the year rule reads the parameter "yr", which `at_year` adds on
-# every run. Building and configuring Altair charts is the slow part, so Play only pays for the year.
+# they are not copied on every run) without the year: the year rule reads the one-row dataset "cc_year", which show()
+# swaps on every run. Building and converting Altair charts is the slow part, so Play only pays for the year.
 CHARTS = dict(max_entries=96)
 NOT_IN_LEGEND = .06  # opacity of a line whose name is not picked in a legend
 
@@ -1061,32 +1104,43 @@ def sankey_data(isos, y):
     return nodes, pd.concat(pts)
 
 
-@st.cache_resource(**CHARTS)
-def sankey_chart(isos, y, a, b):
-    cmap = supplier_colours(isos, a, b)
-    nodes, bands = sankey_data(isos, y)
-    if nodes is None:  # no deliveries this year: a chart all the same (an element that comes and goes would flicker)
-        return vl_finish(alt.Chart(pd.DataFrame({"t": [f"No deliveries in {y}"]})).mark_text(
-            color=MUTED, fontSize=9.1, align="center", baseline="middle", x=alt.expr("width / 2"), y=alt.expr("height / 2"))
-            .encode(text="t:N").properties(height=SK_H))
-    nodes = nodes.assign(col=[flow_colour(n, cmap) if s == "s" else INK2 for n, s in zip(nodes["node"], nodes["side"])],
-                         x0=np.where(nodes["side"] == "s", -.035, 1.0), x1=np.where(nodes["side"] == "s", 0.0, 1.035),
-                         tip=nodes["node"] + ": " + nodes["tiv"].map(lambda v: f"{v:,.0f}") + " million TIV")
-    bands = bands.assign(col=bands["s"].map(lambda s: flow_colour(s, cmap)))
+@st.cache_resource
+def sankey_spec():
+    """The Sankey's chart, the same for every selection and year: bands, nodes and labels from the named datasets
+    sk_bands and sk_nodes (positions in pixels, colours as data), and a message for a year without deliveries
+    (sk_msg). Only the data changes from year to year, so Play swaps it instead of drawing the chart anew."""
     xs = alt.Scale(domain=[-.035, 1.035], nice=False, zero=False)
     ys = alt.Scale(domain=[0, SK_H], reverse=True, nice=False, zero=False)
     x, yy, ny = alt.X("x:Q", scale=xs, axis=None), alt.Y("lo:Q", scale=ys, axis=None), alt.Y("y0:Q", scale=ys, axis=None)
     tip = [alt.Tooltip("tip:N", title=" ")]
+    nodes = alt.Chart(alt.NamedData("sk_nodes"))
     layers = [
-        alt.Chart(bands).mark_area(opacity=.35).encode(x, yy, y2="hi:Q", detail="lid:N", color=alt.Color("col:N", scale=None), tooltip=tip),
-        alt.Chart(nodes).mark_rect().encode(alt.X("x0:Q", scale=xs, axis=None), x2="x1:Q", y=ny, y2="y1:Q",
-                                            color=alt.Color("col:N", scale=None), tooltip=tip),
-        alt.Chart(nodes[nodes["side"] == "s"]).mark_text(align="left", dx=4, color=INK, fontSize=7.7).encode(
+        alt.Chart(alt.NamedData("sk_bands")).mark_area(opacity=.35).encode(
+            x, yy, y2="hi:Q", detail="lid:N", color=alt.Color("col:N", scale=None), tooltip=tip),
+        nodes.mark_rect().encode(alt.X("x0:Q", scale=xs, axis=None), x2="x1:Q", y=ny, y2="y1:Q",
+                                 color=alt.Color("col:N", scale=None), tooltip=tip),
+        nodes.transform_filter("datum.side == 's'").mark_text(align="left", dx=4, color=INK, fontSize=7.7).encode(
             alt.X("x1:Q", scale=xs, axis=None), alt.Y("mid:Q", scale=ys, axis=None), text="node:N"),
-        alt.Chart(nodes[nodes["side"] == "r"]).mark_text(align="right", dx=-4, color=INK, fontSize=7.7).encode(
+        nodes.transform_filter("datum.side == 'r'").mark_text(align="right", dx=-4, color=INK, fontSize=7.7).encode(
             alt.X("x0:Q", scale=xs, axis=None), alt.Y("mid:Q", scale=ys, axis=None), text="node:N"),
+        alt.Chart(alt.NamedData("sk_msg")).mark_text(
+            color=MUTED, fontSize=9.1, align="center", baseline="middle", x=alt.expr("width / 2"), y=alt.expr("height / 2"))
+        .encode(text="t:N"),
     ]
     return vl_finish(alt.layer(*layers).properties(height=SK_H))
+
+
+def sankey_datasets(isos, y, a, b):
+    """The Sankey's data for year `y` (see sankey_spec)."""
+    cmap = supplier_colours(isos, a, b)
+    nodes, bands = sankey_data(isos, y)
+    if nodes is None:  # no deliveries: the same chart with a message (an element that comes and goes would flicker)
+        return {"sk_bands": [], "sk_nodes": [], "sk_msg": [{"t": f"No deliveries in {y}"}]}
+    nodes = nodes.assign(col=[flow_colour(n, cmap) if s == "s" else INK2 for n, s in zip(nodes["node"], nodes["side"])],
+                         x0=np.where(nodes["side"] == "s", -.035, 1.0), x1=np.where(nodes["side"] == "s", 0.0, 1.035),
+                         tip=nodes["node"] + ": " + nodes["tiv"].map(lambda v: f"{v:,.0f}") + " million TIV")
+    bands = bands.assign(col=bands["s"].map(lambda s: flow_colour(s, cmap)))
+    return {"sk_bands": bands.to_dict("records"), "sk_nodes": nodes.to_dict("records"), "sk_msg": [{"t": ""}]}
 
 
 # ------------------------------------------------------------------ year by year
@@ -1225,12 +1279,12 @@ def body():
             note("" if single else rows_note)
             if single:
                 (_, chart), = one_axis(isos, a, b, False, 150, style(isos))
-                st.altair_chart(at_year(chart, y), key="cc_axis1", width="stretch")
+                show(chart, "cc_axis1", y)
             else:
                 charts = one_axis(rows_isos, a, b, same, None, style(rows_isos))
                 with scroll_box(one_axis_heights(len(rows_isos))[1], 760):
                     for iso, chart in charts:  # one chart per country, stacked
-                        st.altair_chart(at_year(chart, y), key=f"cc_axis_{iso}", width="stretch")
+                        show(chart, f"cc_axis_{iso}", y)
 
     def scatter_card():
         with st.container(border=True):
@@ -1281,9 +1335,9 @@ def body():
                 st.info("No regime data in this period.", icon=":material/info:")
                 return
             with scroll_box(height, 640):
-                st.altair_chart(at_year(chart, y), key="cc_regime", width="stretch")
+                show(chart, "cc_regime", y)
             if single:
-                st.altair_chart(at_year(democracy_lines(isos, a, b, ()), y), key="cc_demo1", width="stretch")
+                show(democracy_lines(isos, a, b, ()), "cc_demo1", y)
 
     def democracy_card():
         with st.container(border=True):
@@ -1291,7 +1345,7 @@ def body():
                       help="Click a name in the legend to show only that country (shift-click for more, double-click the "
                            "chart to show all again). Hover a year for every country's value." if len(isos) <= LEGEND_MAX
                       else "Followed countries stand out; hover a line for its name.")
-            st.altair_chart(at_year(democracy_lines(isos, a, b, follow), y), key="cc_demo", width="stretch")
+            show(democracy_lines(isos, a, b, follow), "cc_demo", y)
 
     def conflict_card():
         with st.container(border=True):
@@ -1312,7 +1366,7 @@ def body():
             note("" if show_all else f"Showing the first {ROWS_FIT} of {n_rows}.")
             if not show_all:
                 chart = conflict_chart(isos, a, b, ROWS_FIT)[0]
-            st.altair_chart(at_year(chart, y), key="cc_conflict", width="stretch")
+            show(chart, "cc_conflict", y)
             if not single:
                 muted_list(f"No armed conflict in {a}–{b}", none)
 
@@ -1331,7 +1385,7 @@ def body():
             st.altair_chart(legend, key="cc_sup_legend", width="stretch")
             with scroll_box((row_h + 34) * len(charts), 760):
                 for iso, chart in charts:  # one chart per country, full width (the year axes line up with the rest)
-                    st.altair_chart(at_year(chart, y), key=f"cc_sup_{iso}", width="stretch")
+                    show(chart, f"cc_sup_{iso}", y)
             has = [iso for iso, _ in charts]
             muted_list(f"No major arms imports in {a}–{b}", [i for i in rows_isos if i not in has])
             return has
@@ -1348,7 +1402,7 @@ def body():
             if chart is None:
                 st.info(f"No arms imports to weigh in {a}–{b}.", icon=":material/info:")
             else:
-                st.altair_chart(at_year(chart, y), key="cc_supdem", width="stretch")
+                show(chart, "cc_supdem", y)
                 muted_list("No imports to weigh", missing)
 
     def suppliers_card(with_imports):
@@ -1367,7 +1421,7 @@ def body():
             show_all = True if fits else h_r.toggle(f"Show all {len(table)} rows", key="cc_all_sup")
             if not show_all:
                 rchart = supplier_rows(who, a, b, ROWS_FIT)[0]
-            st.altair_chart(at_year(rchart, y), key="cc_sup_rows", width="stretch")
+            show(rchart, "cc_sup_rows", y)
             with st.expander("Show the numbers", icon=":material/table:"):
                 st.dataframe(table, hide_index=True, height=min(38 + 35 * len(table), 320), alt=f"All arms suppliers of {NAMES[who]} in the period",
                              column_config={"TIV": st.column_config.NumberColumn("Million TIV", format="localized"),
@@ -1394,7 +1448,9 @@ def body():
                 st.pydeck_chart(flows_deck(f.head(n), cmap), height=420, key="cc_flows")
                 st.badge(f"Largest {n} of {len(f)} deliveries drawn" if len(f) > n else f"{len(f)} deliveries drawn", color="gray")
             with sk_col:
-                st.altair_chart(sankey_chart(isos, y, a, b), key="cc_sankey", width="stretch")
+                spec = dict(spec_of(sankey_spec()))
+                spec["datasets"] = {**spec.get("datasets", {}), **swapped("cc_sankey", sankey_datasets(isos, y, a, b))}
+                st.vega_lite_chart(spec, key="cc_sankey", width="stretch")
 
     # big selections: the per-country rows show only the followed countries
     loaded(.15, "scatter")

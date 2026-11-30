@@ -29,6 +29,17 @@ the Streamlit app.
 - **Full size button on the World map:** the map fills the window, zoom is on, and the year bar stays at the bottom. Streamlit's own fullscreen view covers the year bar and cannot be changed without CSS.
 - **Menu order:** Start, World map, Countries & compare, Findings, About the data. The Start page buttons follow the same order.
 
+**Countries & compare without fading during Play:**
+- **The cause:** on every Play step almost every chart on the page was drawn anew (about 35 of 39 per year with the Former Soviet Union group).
+  - The year was a parameter inside each chart's spec, so every year was a new spec.
+  - Converting the ten timeline charts from Altair to Vega-Lite took about 1.3 s per step, long enough for Streamlit to fade the page.
+- **Fixes:**
+  - The year is now a one-row dataset, and each chart's spec is converted once and reused; a step only swaps that row.
+  - The Sankey of "Arms flows of these countries" has a fixed spec too, with its bands, nodes and a "No deliveries" message as data.
+- **Result:** a full page run with 15 countries takes 0.21 s instead of 1.64 s, no element stays faded, and only the scatter is still drawn anew each year.
+
+**Why:** "this chart is still old and doesnt update clean and fades in and out" (the Arms flows card on Countries & compare).
+
 **Trend charts on the online app:**
 - **The skipping was real only online.** At 2×, the democracies chart moved 15 times in 25 years, imports 11 and exports 7. Locally it was always 25.
   - On the online server a Play step takes about 0.3 s, as long as a step at 2×. The next step cuts the last one off, so the charts at the bottom of the map card were often not sent.

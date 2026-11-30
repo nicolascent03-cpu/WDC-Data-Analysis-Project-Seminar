@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 import pydeck as pdk
 import streamlit as st
+from streamlit import dataframe_util
 
 import native_data as nd
 from native_yearbar import year_line
@@ -309,8 +310,18 @@ def spec_of(chart):
     if hit is None or hit[0] is not chart:
         if len(store) > 400:
             store.clear()
-        hit = store[id(chart)] = (chart, chart.to_dict())
+        spec = chart.to_dict()
+        # the chart's own data as Arrow bytes, once: Streamlit otherwise converts every dataset of every chart on every
+        # run (0.13 s per Play step here, several times that on the online server), and uses bytes as they are
+        if spec.get("datasets"):
+            spec["datasets"] = {k: arrow(v) for k, v in spec["datasets"].items()}
+        hit = store[id(chart)] = (chart, spec)
     return hit[1]
+
+
+def arrow(rows):
+    """A dataset (a list of rows) as the Arrow bytes Streamlit sends; anything else is left as it is."""
+    return dataframe_util.convert_anything_to_arrow_bytes(pd.DataFrame(rows)) if isinstance(rows, list) and rows else rows
 
 
 def swapped(key, data):
@@ -322,9 +333,13 @@ def swapped(key, data):
         flag = f"_cc_size_{key}_{name}"
         digest = hash(repr(rows))
         last = ss.get(flag)
-        count = last[1] if last and last[0] == digest else (last[1] + 1 if last else 0)
-        ss[flag] = (digest, count)
-        out[name] = [{**rows[0], "_size": "x" * (8 * (count % 97))}] + rows[1:] if rows else rows
+        if last and len(last) == 3 and last[0] == digest:  # unchanged: the same bytes as last time (no redraw)
+            out[name] = last[2]
+            continue
+        count = last[1] + 1 if last else 0
+        sized_rows = [{**rows[0], "_size": "x" * (8 * (count % 97))}] + rows[1:] if rows else rows
+        out[name] = arrow(sized_rows)
+        ss[flag] = (digest, count, out[name])
     return out
 
 

@@ -43,6 +43,7 @@ the Streamlit app.
 - **Result:**
   - A full page run with 15 countries takes about 0.2 s instead of 1.6 s, and no element stays faded.
   - In 7 years of Play one chart was drawn anew, against about 35 per year before.
+- **Less work per step on both pages:** Streamlit converted every chart's data to Arrow on every run, even data that never changes, which took 0.13 s per step locally and several times that online. A chart's fixed data is now converted once, and unchanged data reuses its bytes from the last step. A step on Countries & compare with 15 countries now takes about 0.15 s instead of 0.42 s (page run, locally).
 
 **Why:** "this chart is still old and doesnt update clean and fades in and out" (the Arms flows card on Countries & compare).
 

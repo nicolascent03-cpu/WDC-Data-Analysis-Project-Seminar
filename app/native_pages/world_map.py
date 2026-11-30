@@ -18,6 +18,7 @@ import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
+from streamlit import dataframe_util
 
 import native_data as nd
 from native_yearbar import year_line
@@ -232,12 +233,17 @@ def sized(key, data):
         flag = f"_wm_size_{key}_{name}"
         digest = hash(repr(rows))
         last = ss.get(flag)
+        if last and len(last) == 3 and last[0] == digest:  # unchanged: the same Arrow bytes as last time (no redraw)
+            out[name] = last[2]
+            continue
         # a counter, not a flip between two lengths: a Play step can be cut off by the next one before its charts
         # reach the browser (on the slower online server), and with two lengths the next send then had the same size
         # as what the browser still held, so it was ignored and the chart stayed behind for several years
-        count = last[1] if last and last[0] == digest else (last[1] + 1 if last else 0)
-        ss[flag] = (digest, count)
-        out[name] = [{**rows[0], "_size": "x" * (8 * (count % 97))}] + rows[1:]
+        count = last[1] + 1 if last else 0
+        # converted to Arrow here, as Streamlit would on every run (it uses bytes as they are)
+        out[name] = dataframe_util.convert_anything_to_arrow_bytes(
+            pd.DataFrame([{**rows[0], "_size": "x" * (8 * (count % 97))}] + rows[1:]))
+        ss[flag] = (digest, count, out[name])
     return out
 
 

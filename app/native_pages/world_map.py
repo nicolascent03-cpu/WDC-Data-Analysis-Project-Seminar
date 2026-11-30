@@ -205,16 +205,25 @@ def steady(key, build, data):
 
 
 def sized(key, data):
-    """The datasets of one chart, each with a size that differs from the last time this chart was drawn.
+    """The datasets of one chart, so that the browser swaps exactly those whose values changed.
     Streamlit's browser side swaps a chart's data only when the data's "hash" changes, and that hash is made of the
     number of rows and columns and the size in bytes, not the values. A new year with the same number of rows and
-    digits (the trend charts, the year line) looked unchanged, so those charts stayed on the old year. A marker field
-    in the first row, alternately 0 and 64 characters long, makes every new draw a different size."""
-    flag = f"_wm_flip_{key}"
-    flip = ss[flag] = not ss.get(flag, False)
-    pad = "x" * 64 if flip else ""
-    return {name: ([{**rows[0], "_size": pad}] + rows[1:] if isinstance(rows, list) and rows else rows)
-            for name, rows in data.items()}
+    digits (the trend charts, the year line) looked unchanged, so those charts stayed on an old year. So a dataset
+    whose values changed gets a marker field in its first row whose length alternates (0 or 64 characters), which
+    always changes its size; a dataset that did not change keeps its marker, keeps its size, and is not redrawn
+    (re-sending all data on every step made the charts lag and skip years)."""
+    out = {}
+    for name, rows in data.items():
+        if not (isinstance(rows, list) and rows):
+            out[name] = rows
+            continue
+        flag = f"_wm_size_{key}_{name}"
+        digest = hash(repr(rows))
+        last = ss.get(flag)
+        flip = last[1] if last and last[0] == digest else not (last[1] if last else False)
+        ss[flag] = (digest, flip)
+        out[name] = [{**rows[0], "_size": "x" * 64 if flip else ""}] + rows[1:]
+    return out
 
 
 def alt_finish(chart, height):
@@ -948,10 +957,12 @@ def river_spec(names, colours, unit, share, ph):
     hovered = {"param": "year_hover", "empty": False}
     hover_rule = (tips.transform_filter(hovered)
                   .mark_rule(color=INK2, strokeWidth=1, strokeDash=[2, 2]).encode(x="year:Q"))
-    hover_year = (tips.transform_filter(hovered)
-                  .mark_text(color=INK, fontSize=9.8, fontWeight="bold", font="IBM Plex Mono, ui-monospace, monospace",
-                             baseline="bottom", dy=-3, align="center")
-                  .encode(x="year:Q", y=alt.value("height"), text=alt.Text("year:Q", format="d")))
+    hover_year = alt.layer(*[  # beside the line, on the side with room, so it never reaches outside the plot
+        tips.transform_filter(hovered).transform_filter(f"datum.year {op} {(Y0 + Y1) / 2}")
+        .mark_text(color=INK, fontSize=9.8, fontWeight="bold", font="IBM Plex Mono, ui-monospace, monospace",
+                   baseline="bottom", dy=-3, align=a, dx=4 if a == "left" else -4)
+        .encode(x="year:Q", y=alt.value("height"), text=alt.Text("year:Q", format="d"))
+        for a, op in (("left", "<="), ("right", ">"))])
     # the headline of the year: its text and its alignment (left near 1950, right near 2025) are data, so the spec
     # stays the same from year to year; one text layer per alignment, the data shows one of them
     headlines = [now_mark.transform_filter(f"datum.align == '{a}'")
@@ -1028,8 +1039,12 @@ def trend_tables():
 
 
 def trend_spec(names, colours, mark, y_title, y_format):
-    """Lines (or bars) of one or two series over 1950 to 2025, the year as a rule and its values written beside it."""
-    x = alt.X("year:Q", scale=alt.Scale(domain=[Y0 - .5, Y1 + .5], nice=False, zero=False),
+    """Lines (or bars) of one to three series over 1950 to 2025, the year as a rule with a dot on each line. The
+    year's values are written under the chart's title (trend_draw), not in the chart: in a chart a third of the page
+    wide they covered the bars or were cut off, and a label reaching outside the plot made Vega squeeze the plot."""
+    # a year and a half of room at both ends: the dot on 1950 or 2025 would otherwise stick out of the plot, and Vega
+    # shrinks the plot to fit anything that does
+    x = alt.X("year:Q", scale=alt.Scale(domain=[Y0 - 1.5, Y1 + 1.5], nice=False, zero=False),
               axis=alt.Axis(values=list(range(1950, 2030, 10)), format="d", grid=False, title=None, labelColor=MUTED))
     colour = alt.Color("series:N", scale=alt.Scale(domain=names, range=colours), legend=None)
     yy = alt.Y("value:Q", axis=alt.Axis(title=y_title, tickCount=3, grid=True, domain=False, ticks=False,
@@ -1040,13 +1055,6 @@ def trend_spec(names, colours, mark, y_title, y_format):
     now = alt.Chart(alt.NamedData("tr_now"))
     rule = now.transform_filter("datum.k == 0").mark_rule(color=INK, strokeWidth=1.5).encode(x="year:Q")
     dots = now.mark_circle(size=40, opacity=1, stroke=SURF, strokeWidth=1).encode(x="year:Q", y="value:Q", color=colour)
-    # the values of the year, beside the rule: on its right, or on its left near 2025 (alignment is data, see river())
-    # and above the point for the larger value, below it for the smaller, so two close values never overlap
-    texts = [now.transform_filter(f"datum.align == '{a}' && datum.pos == '{pos}'")
-             .mark_text(align=a, dx=6 if a == "left" else -6, dy=-7 if pos == "above" else 8, fontSize=8.4,
-                        fontWeight=500, color=INK)
-             .encode(x="year:Q", y="value:Q", text="text:N")
-             for a in ("left", "right") for pos in ("above", "below")]
     # one invisible column per year: hovering shows the year at the bottom, a click jumps there (as on the river)
     years = alt.Chart(alt.NamedData("tr_years"))
     hover = alt.selection_point(name="tr_hover", fields=["year"], on="pointerover", clear="pointerout", empty=False)
@@ -1056,36 +1064,37 @@ def trend_spec(names, colours, mark, y_title, y_format):
             .encode(x="x0:Q", x2="x1:Q", y=alt.value(0), y2=alt.value("height"),
                     opacity=alt.condition(hover, alt.value(.07), alt.value(0.001)), tooltip=alt.value(None))
             .add_params(hover, pick))
-    hover_year = (years.transform_filter(hovered)
-                  .mark_text(color=INK, fontSize=9.1, fontWeight="bold", font="IBM Plex Mono, ui-monospace, monospace",
-                             baseline="bottom", dy=-3)
-                  .encode(x="year:Q", y=alt.value("height"), text=alt.Text("year:Q", format="d")))
-    return alt_finish(alt.layer(body, rule, dots, *texts, cols, hover_year)
+    # the hovered year, written beside the hover column (right of it in the first half, left in the second), so it
+    # never reaches outside the plot
+    hover_year = alt.layer(*[
+        years.transform_filter(hovered).transform_filter(f"datum.year {op} {(Y0 + Y1) / 2}")
+        .mark_text(color=INK, fontSize=9.1, fontWeight="bold", font="IBM Plex Mono, ui-monospace, monospace",
+                   baseline="bottom", dy=-3, align=a, dx=4 if a == "left" else -4)
+        .encode(x="year:Q", y=alt.value("height"), text=alt.Text("year:Q", format="d"))
+        for a, op in (("left", "<="), ("right", ">"))])
+    return alt_finish(alt.layer(body, rule, dots, cols, hover_year)
                       .properties(padding={"left": 4, "right": 8, "top": 6, "bottom": 2}), TREND_H)
 
 
 def trend(key, title, series, colours, y, texts, mark="line", y_title=None, y_format="~s"):
-    """One trend chart: `series` maps a name to its yearly values; `texts` gives the text written at year `y`."""
+    """One trend chart: `series` maps a name to its yearly values; `texts` are the values of year `y`, written under the title."""
     names = list(series)
     rows = [{"year": int(t), "series": n, "value": float(v)} for n in names for t, v in series[n].items()]
-    align = "right" if y > Y1 - 22 else "left"
-    vals = [float(series[n].get(y, 0)) for n in names]
-    now = [{"year": y, "series": n, "value": v, "text": texts[k], "align": align, "k": k,
-            "pos": "above" if v >= max(vals) else "below"} for k, (n, v) in enumerate(zip(names, vals))]
+    now = [{"year": y, "series": n, "value": float(series[n].get(y, 0)), "k": k} for k, n in enumerate(names)]
     years = [{"year": t, "x0": t - .5, "x1": t + .5, "cur": y} for t in range(Y0, Y1 + 1)]
     spec = steady(("trend", key), lambda: trend_spec(names, colours, mark, y_title, y_format),
                   {"tr_rows": rows, "tr_now": now, "tr_years": years})
-    return key, title, spec
+    return key, title, spec, f"{y}: " + " · ".join(t for t in texts if t)
 
 
-def trend_draw(key, title, spec):
+def trend_draw(key, title, spec, values):
     """Draw a trend chart prepared by trend(); a click on a year jumps there."""
     def clicked():
         pts = ((ss[key].get("selection") or {}).get("tr_pick")) or []
         if pts and pts[0].get("year") is not None:
             set_year(round(pts[0]["year"]))
 
-    st.markdown(f"**{title}**")
+    st.markdown(f"**{title}**  \n:small[:gray[{values}]]")
     st.vega_lite_chart(spec, key=key, on_select=clicked, selection_mode="tr_pick", width="stretch",
                        alt=f"{title}, 1950 to 2025, with the chosen year marked. Click a year to show it.")
 
@@ -1115,7 +1124,7 @@ def trends(y):
             trend("tr_exported", "Major arms exported, million TIV", {k: ex[k] for k in EXPORTERS}, EXPORTER_COLS, y,
                   # one label, at the highest line: the largest single exporter of the year ("All other suppliers" is
                   # many countries together, so it is never named as the largest exporter)
-                  [f"largest exporter: {r['top_sup']} ({fmt(r['top_sup_tiv'])})" if k == top else "" for k in EXPORTERS])]
+                  [f"{fmt(r['top_sup_tiv'])} · top exporter {r['top_sup']}" if k == top else "" for k in EXPORTERS])]
 
 
 # the exporter chart: the two largest suppliers of the whole period and all others (Soviet Union and Russia together)

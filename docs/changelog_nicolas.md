@@ -29,6 +29,17 @@ the Streamlit app.
 - **Full size button on the World map:** the map fills the window, zoom is on, and the year bar stays at the bottom. Streamlit's own fullscreen view covers the year bar and cannot be changed without CSS.
 - **Menu order:** Start, World map, Countries & compare, Findings, About the data. The Start page buttons follow the same order.
 
+**Trend charts without lag or squeezing:**
+- **No more skipped years:** each step used to re-send and redraw every dataset of every chart, even the 1950–2025 lines that never change. Now only data whose values changed is swapped. At 2× speed every chart shows every year.
+- **No more stretching:**
+  - The year's values were written inside the charts. In a chart a third of the page wide they covered the bars, were cut off, or reached outside the plot, and Vega then squeezed the plot to fit them.
+  - They are now written under each chart's title (e.g. "2025: 13,980 · top exporter United States"); the chart keeps the year marker and the dots.
+  - The hovered year stays inside the plot.
+  - The dots on 1950 and 2025 got some room at the ends.
+  - Each chart now keeps one size through Play in all three modes.
+
+**Why:** "the two on the right have mayor lags, skip a few years bc they load too slow, then the chart sometimes is stretched and pressed. fix that all".
+
 **"All" deliveries, and a fix for the online app:**
 - **Deliveries drawn on the map:** Top 25, Top 60 or **All**. "All" draws every delivery of the year that has both countries on the map, up to 459 in 2015; the badge says how many.
 - **Error on Streamlit Cloud fixed** (the trend charts failed with a StreamlitAPIException):

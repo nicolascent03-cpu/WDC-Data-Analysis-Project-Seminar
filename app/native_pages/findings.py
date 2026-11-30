@@ -5,7 +5,6 @@ plots of the B, C and D models, (d) the democracy of the arms suppliers over tim
 (Vega-Lite): hover a year, a horizon or a row for its numbers; every chart has Streamlit's full-screen button.
 """
 
-import math
 import re
 
 import altair as alt
@@ -352,25 +351,6 @@ def summary():
                    f"index from 0 to 1. The panel has {len(nd.load_panel()):,} country-years; the regressions use "
                    f"{int(a1k1['n_obs']):,} (one year after onset) and fewer for later years, because each country's first "
                    "5 years have no 5-year arms history yet and its last years have no later democracy value.")
-    year7()
-
-
-def p_value(r):
-    """Two-sided p-value of a reg_results.csv row from its coefficient and standard error (normal approximation)."""
-    return math.erfc(abs(r["coef"] / r["se"]) / math.sqrt(2))
-
-
-def year7():
-    """The same results at year 7, the year the presentation slides show, so the two never look like they disagree."""
-    e = es[(es["group"] == "all") & (es["t"] == 7)] if es is not None and not es.empty else pd.DataFrame()
-    b1, b2 = term("A1_k7", "onset"), term("A1_k7", "onset:arms_z")
-    if e.empty or b1 is None or b2 is None:
-        return
-    e = e.iloc[0]
-    st.caption(f"**At year 7, as on our slides:** event study {nr.sgn(e['coef'])} ({ci_txt(e['ci_low'], e['ci_high'])}); "
-               f"onset {nr.sgn(b1['coef'])} ({ci_txt(b1['ci_low'], b1['ci_high'])}, p = {p_value(b1):.2f}); "
-               f"onset × arms imports {nr.sgn(b2['coef'])} ({ci_txt(b2['ci_low'], b2['ci_high'])}, p = {p_value(b2):.2f}). "
-               "The cards above show years 6 to 9 (question 1) and year 5 (questions 2 and 3), from the same results.")
 
 
 def estimate(latex, lines):

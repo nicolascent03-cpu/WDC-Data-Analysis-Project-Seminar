@@ -155,7 +155,7 @@ Add a line every time you use AI for the project, in your own words, on the same
 | 28.11.2026 | Found | World map | I could not zoom inside any of the three maps, only the page; zoom had to work in fullscreen | Added a Zoom window (`adb1131`) |
 | 29.11.2026 | Found | World map | Zoom still did not work, and Back left the fullscreen map open | Built zoom inside the map in fullscreen for all three modes (scroll, drag, double-click to reset) without new HTML; removed the Zoom window; made it work on short screens too (`dbe774a`, `414748a`) |
 | 29.11.2026 | Found | World map | A fade-in after every map load still counted as flickering: "it has to go away" | Found the two causes and kept each chart the same between years so only its data changes; reruns now take about 0.1–0.3 s (`b58a9e8`) |
-| 30.11.2026 | Request | Findings, repo | A review of the slides, the app and the repo before the presentation listed fixes | Finished the cut-off title in section 3, made the C3 interval match the results file (−0.062 to +0.053) everywhere, added the year-7 values shown on the slides and one sentence on why the regressions use fewer country-years than the panel, listed altair, pydeck and numpy in `requirements.txt`, and ran the clean-clone test |
+| 30.11.2026 | Request | Findings, repo | A review of the slides, the app and the repo before the presentation listed fixes | Finished the cut-off title in section 3, made the C3 interval match the results file (−0.062 to +0.053) everywhere, added one sentence on why the regressions use fewer country-years than the panel, listed altair, pydeck and numpy in `requirements.txt`, and ran the clean-clone test |
 
 
 

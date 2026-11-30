@@ -32,7 +32,6 @@ def open_map(y, iso=None):
     """Open the World map at year `y` (Regimes), with the card of `iso` if a country was clicked."""
     ss["year"] = y
     ss["playing"] = False
-    ss["wm_period"] = "1950–2025"  # so the year is inside the map's period
     ss["wm_mode"] = "Regimes"
     if iso:
         ss["wm_card_iso"] = iso

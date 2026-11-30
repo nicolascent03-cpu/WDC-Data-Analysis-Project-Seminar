@@ -113,9 +113,6 @@ TERMS = [
     ("Country-year panel", "Methods",
      "One row per country and year, 1950 to 2025, joining V-Dem, UCDP and SIPRI on one country code.",
      "Notebook 05", "V-Dem decides which country exists in which year."),
-    ("Placeholder numbers", "Methods",
-     "Preview numbers on the Findings page for the parts of notebook 08 that are not finished yet.", "Project",
-     "A warning names those parts; the page switches to the real results automatically."),
 
     # ---------------------------------------------------------------- map and data
     ("Equal Earth projection", "Map and data",
@@ -123,10 +120,8 @@ TERMS = [
      "Šavrič, Patterson & Jenny (2018)", "Unlike the Mercator map, Africa and South America are not shrunk next to Europe."),
     ("Historical states", "Map and data",
      "States that no longer exist are drawn at today's borders, under a successor's code.", "V-Dem codes",
-     "Soviet Union at Russia, Czechoslovakia at Czechia, Yugoslavia at Serbia, East Germany at Germany, South Yemen "
-     "at Yemen, South Vietnam at Vietnam."),
-    ("Cold War / since 1992", "Map and data",
-     "The two periods offered in the app: 1950 to 1991 and 1992 to 2025.", "Project convention", ""),
+     "Soviet Union at Russia, Czechoslovakia at Czechia (its SIPRI arms imports are left out, see About the data), "
+     "Yugoslavia at Serbia, East Germany at Germany, South Yemen at Yemen, South Vietnam at Vietnam."),
 ]
 
 # FAQ themes: label, icon, one-line description
@@ -203,7 +198,7 @@ FAQ = [
      "Open Countries & compare and pick countries in its sidebar.",
      ["Or choose a group, such as the European Union or the G7, or use the search box on any page.",
       "Clicking a country on a map opens its card, with a button to compare it.",
-      "The year slider and Play at the bottom move all charts together."],
+      "The year line and Play at the bottom move all charts together: hover the line to see a year, click to jump there."],
      ["compare"], []),
     ("use", "Can I see the exact numbers?",
      "Yes: most charts have a 'Show the numbers' table.",
@@ -247,8 +242,8 @@ FAQ = [
     ("limits", "Are the results on the Findings page final?",
      "Yes for the required parts of notebook 08: the main finding and event study (Part A) and who supplied the arms (Part C).",
      ["The optional splits by kind of conflict (Part B) and what predicts a conflict (Part D) were not done.",
-      "If a result file is missing, the page shows placeholder numbers instead and marks them with a warning."],
-     ["findings"], ["Placeholder numbers"]),
+      "All numbers come from the result files notebook 08 writes."],
+     ["findings"], []),
 ]
 
 # ------------------------------------------------------------------ tabs and links between them
@@ -401,7 +396,7 @@ with t_about:
         with st.container(border=True):
             st.subheader("Pipeline", anchor=False)
             st.markdown(
-                "- One country key (V-Dem code) for all three sources; 31 SIPRI names matched by hand.\n"
+                "- One country key (V-Dem code) for all three sources; 25 SIPRI names matched by hand, 6 left out (see Caveats).\n"
                 "- UCDP conflicts with several locations: one row per country.\n"
                 "- SIPRI deliveries summed per country and year; non-state recipients removed.\n"
                 "- Years without a delivery count as 0, years without a UCDP conflict as no conflict.\n"
@@ -413,7 +408,10 @@ with t_about:
             "- UCDP counts a conflict from 25 battle deaths a year.\n"
             "- V-Dem scores are expert ratings: small yearly changes mean little.\n"
             "- The map uses today's borders; some states appear under a successor's code, as in V-Dem (Russia for the "
-            "Soviet Union before 1991, Serbia for Yugoslavia, Germany for West Germany before 1990).")
+            "Soviet Union before 1991, Serbia for Yugoslavia, Germany for West Germany before 1990).\n"
+            "- Six SIPRI recipients are left out because they do not match one of today's countries clearly, and "
+            "matching them is beyond our expertise: Palestine, Czechoslovakia, Biafra, Katanga, Tonga and Western Sahara. "
+            "So Czechia shows no arms imports before 1993, although Czechoslovakia received some.")
     st.subheader("Data sources", anchor=False)
     for col, (name, text, link) in zip(st.columns(3, border=True, gap="medium"), [
         ("UCDP/PRIO Armed Conflict v26.1", "Conflicts with at least 25 battle deaths in a year. Type and intensity per "

@@ -29,6 +29,14 @@ the Streamlit app.
 - **Full size button on the World map:** the map fills the window, zoom is on, and the year bar stays at the bottom. Streamlit's own fullscreen view covers the year bar and cannot be changed without CSS.
 - **Menu order:** Start, World map, Countries & compare, Findings, About the data. The Start page buttons follow the same order.
 
+**Consistency check before the presentation** (slides, website, data, notebooks and git compared):
+- **About the data:**
+  - The pipeline said "31 SIPRI names matched by hand". Notebook 01 found 31 unmatched names, matched 25 by hand and left 6 out; it now says so.
+  - A new caveat: Palestine, Czechoslovakia, Biafra, Katanga, Tonga and Western Sahara are left out of SIPRI, because matching them to today's countries is beyond our expertise. So Czechia shows no arms imports before 1993.
+- **Glossary:** removed "Placeholder numbers" (all results are final) and "Cold War / since 1992" (the period buttons are gone).
+- **FAQ:** "year slider" became "year line".
+- **Two slide fixes went to the slides session:** "million TIV" on slide 13, and "7 merges in under two hours" on slide 10.
+
 **Why:** "the timeline play bar should also be always at the bottom in full sized map view", "make compare below world map and findings under compare for a better structure", "there still no year show hover when hovering over the play bar red year line to help make the user jump to a specific year" and "remove the period pre defined buttons but dont stretch the play bar further just leave that space blank".
 
 ## 2026-11-29 · Zoom inside the World map, in fullscreen

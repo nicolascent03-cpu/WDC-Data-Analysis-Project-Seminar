@@ -10,6 +10,7 @@ screen with st.bottom. The main finding and the data sources below are outside t
 """
 
 import json
+import os
 import re
 
 import altair as alt
@@ -144,8 +145,10 @@ with st.sidebar:
     if mode == "Regimes":
         show_conflict = st.toggle("Stripe countries with armed conflict", value=True, key="wm_stripes")
     elif mode == "Arms flows":
-        top_n = st.segmented_control("Deliveries drawn on the map", [25, 60], default=25, key="wm_topn", required=True,
-                                     format_func=lambda n: f"Top {n}", width="stretch") or 25
+        # how many of the year's deliveries the map draws: the largest 25 or 60, or all of them (top_n None)
+        drawn = st.segmented_control("Deliveries drawn on the map", [25, 60, "All"], default=25, key="wm_topn",
+                                     required=True, format_func=lambda k: k if k == "All" else f"Top {k}", width="stretch")
+        top_n = None if drawn == "All" else (drawn or 25)
         share = st.segmented_control("River shows", ["Amount", "Share of world total"], default="Amount", key="wm_share",
                                      required=True, width="stretch") == "Share of world total"
         # every supplier of 1950 to 2025 can be picked (type to search, e.g. Switzerland); "All suppliers" first
@@ -175,14 +178,19 @@ BLD_DOMAIN = REG_LABELS + ["No regime data"]
 # which draws blank for a moment. And a rerun that takes longer than 0.5 s fades the page (Streamlit's stale fade), so
 # the specs, which cost 0.1-0.3 s each to build in Altair, are built once (per key) and then only get their data.
 @st.cache_resource
-def _specs():
+def _specs(version):
+    """The built specs, one store per version of this file: Streamlit Cloud runs new code without restarting, and
+    a store kept from the old code would hand out old specs (a missing selection made the trend charts fail)."""
     return {}
+
+
+SPEC_VERSION = os.path.getmtime(__file__)
 
 
 def steady(key, build, data):
     """The Vega-Lite spec of `build()` (a chart on alt.NamedData, no data inside) with the named datasets `data`.
     The spec is built on the first call per `key` and reused, so every year gives the same spec with new data."""
-    store = _specs()
+    store = _specs(SPEC_VERSION)
     if key not in store:
         spec = build()
         spec = spec if isinstance(spec, dict) else spec.to_dict()
@@ -572,8 +580,9 @@ def flow_info(y, tint):
 
 
 def arc_rows(y, top_n, highlight, n):
-    """The deliveries as curved lines (21 points each, bending north), one row per point: the `top_n` largest, or
-    with a supplier highlighted every delivery of that supplier (lit, drawn last) and the `top_n` largest dimmed."""
+    """The deliveries as curved lines (21 points each, bending north), one row per point: the `top_n` largest (all
+    of them when top_n is None), or with a supplier highlighted every delivery of that supplier (lit, drawn last) and
+    the `top_n` largest dimmed. head(None) keeps every row."""
     f = year_flows(y)
     f = f[f["drawable"]]
     if highlight:
@@ -604,15 +613,18 @@ def arc_rows(y, top_n, highlight, n):
 def flows_badge(y, top_n, highlight):
     """The line under the Arms flows map: what is drawn, and how much of the year's TIV that is."""
     f = year_flows(y)
+    others = "all other deliveries" if top_n is None else f"the year's top {top_n} deliveries"
     if f.empty:
         return f"No deliveries in {y}"
     if highlight:
         h = f[f["supplier"] == highlight]
         if h.empty:
-            return f"{highlight}: no deliveries in {y} · the year's top {top_n} deliveries dimmed"
-        return (f"{highlight}: all {len(h)} deliveries of {y} ({fmt(h['tiv'].sum())} million TIV) · the year's top {top_n} "
-                "deliveries dimmed")
+            return f"{highlight}: no deliveries in {y} · {others} dimmed"
+        return f"{highlight}: all {len(h)} deliveries of {y} ({fmt(h['tiv'].sum())} million TIV) · {others} dimmed"
     drawn = f[f["drawable"]].head(top_n)
+    if top_n is None:
+        return (f"All deliveries drawn: {len(drawn):,} of {len(f):,} (the rest have no point on the map), "
+                f"{pct(drawn['tiv'].sum(), f['tiv'].sum())} of this year's million TIV")
     return f"Top {len(drawn)} of {len(f):,} deliveries shown ({pct(drawn['tiv'].sum(), f['tiv'].sum())} of this year's million TIV)"
 
 
@@ -1416,7 +1428,7 @@ if BIG:  # full size: the map card is the whole page
 def warm_specs():
     """Build the specs of the modes not shown yet, once per server and after the page is drawn, so the first switch
     to a mode is as quick as every later one (building them on the switch made that run slow enough to fade)."""
-    store, y, n = _specs(), ss["year"], ""  # n is only data (the click counter), any value builds the same spec
+    store, y, n = _specs(SPEC_VERSION), ss["year"], ""  # n is only data (the click counter), any value builds the same spec
     if ("map", "regimes") not in store:
         regimes_map(y, True, None, n)
         regime_bars(y)

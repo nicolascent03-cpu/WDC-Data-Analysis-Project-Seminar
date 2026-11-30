@@ -29,6 +29,14 @@ the Streamlit app.
 - **Full size button on the World map:** the map fills the window, zoom is on, and the year bar stays at the bottom. Streamlit's own fullscreen view covers the year bar and cannot be changed without CSS.
 - **Menu order:** Start, World map, Countries & compare, Findings, About the data. The Start page buttons follow the same order.
 
+**"All" deliveries, and a fix for the online app:**
+- **Deliveries drawn on the map:** Top 25, Top 60 or **All**. "All" draws every delivery of the year that has both countries on the map, up to 459 in 2015; the badge says how many.
+- **Error on Streamlit Cloud fixed** (the trend charts failed with a StreamlitAPIException):
+  - Streamlit Cloud runs new code without restarting, and the store of built chart specs survived the update. It still held the trend charts from before they were clickable, without their click selection.
+  - The store now starts fresh whenever world_map.py changes.
+
+**Why:** "there is no show all option???" and the error screenshot from the online app.
+
 **Charts in step, clickable years, exporters, any supplier:**
 - **The river no longer changes size on a click.**
   - Its invisible year columns were exactly as tall as the whole chart. Streamlit's "fit" sizing then shrank the plot so they fitted, and on every redraw they stuck out again, so the plot got smaller with every click.

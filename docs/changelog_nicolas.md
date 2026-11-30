@@ -36,7 +36,13 @@ the Streamlit app.
 - **Fixes:**
   - The year is now a one-row dataset, and each chart's spec is converted once and reused; a step only swaps that row.
   - The Sankey of "Arms flows of these countries" has a fixed spec too, with its bands, nodes and a "No deliveries" message as data.
-- **Result:** a full page run with 15 countries takes 0.21 s instead of 1.64 s, no element stays faded, and only the scatter is still drawn anew each year.
+- **The scatter** ("Democracy vs. arms imports") has fixed specs too, one for a single country and one for a comparison:
+  - The axes fit the visible points through two invisible corner points in the data, no longer through the spec.
+  - The path is always 8 layers, one per decade of age.
+  - The year watermark and the "none" strip are data.
+- **Result:**
+  - A full page run with 15 countries takes about 0.2 s instead of 1.6 s, and no element stays faded.
+  - In 7 years of Play one chart was drawn anew, against about 35 per year before.
 
 **Why:** "this chart is still old and doesnt update clean and fades in and out" (the Arms flows card on Countries & compare).
 

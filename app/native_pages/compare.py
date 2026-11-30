@@ -431,16 +431,28 @@ def sc_prep(d, ax):
     return d
 
 
-def sc_axes(ax):
-    lo, hi = ax["range"]
-    label = " : ".join(f"abs(datum.value - {float(v)!r}) < {float(v) * 1e-6!r} ? '{t}'" for v, t in zip(ax["tickvals"], ax["ticktext"])) + " : ''"
-    x = alt.X("x:Q", scale=alt.Scale(type="log", domain=[10 ** lo, 10 ** hi], clamp=True, nice=False),
-              axis=alt.Axis(values=list(ax["tickvals"]), labelExpr=label, title="Arms received in the previous 10 years (million TIV, log scale)",
+LABEL_EXPR = ("datum.value >= 1e6 ? format(datum.value / 1e6, '~g') + 'M' : datum.value >= 1e3 ? "
+              "format(datum.value / 1e3, '~g') + 'k' : format(datum.value, '~g')")
+
+
+def sc_enc(narrow):
+    """The scatter's axes. Their ranges come from the data (two invisible corner points, sc_dom), not from the spec,
+    so a new year with other visible points only swaps data. The arms axis is ticked at the decades, or at 1, 2 and 5
+    when the range is narrow (under three decades): the only part of the axis that is in the spec."""
+    decades = [10.0 ** e for e in range(-2, 8)]
+    ticks = sorted(t * m for t in decades for m in (1, 2, 5)) if narrow else decades
+    x = alt.X("x:Q", scale=alt.Scale(type="log", nice=False, zero=False),
+              axis=alt.Axis(values=ticks, labelExpr=LABEL_EXPR, title="Arms received in the previous 10 years (million TIV, log scale)",
                             titleColor=MUTED, titleFontWeight="normal", grid=True, gridColor=LINE, labelColor=INK2))
-    y = alt.Y("democracy_index:Q", scale=alt.Scale(domain=list(ax["y"]), clamp=True, nice=False, zero=False),
+    y = alt.Y("democracy_index:Q", scale=alt.Scale(nice=False, zero=False),
               axis=alt.Axis(title="Democracy index", titleColor=MUTED, titleFontWeight="normal", gridColor=LINE, labelColor=INK2,
                             tickCount=6))
     return x, y
+
+
+def is_narrow(ax):
+    ll, lh = ax["log"]
+    return int(np.floor(lh)) - int(np.ceil(ll)) + 1 < 3
 
 
 TT = [alt.Tooltip("Country:N"), alt.Tooltip("year:O", title="Year"), alt.Tooltip("democracy_index:Q", title="Democracy index", format=".2f"),
@@ -449,69 +461,37 @@ TT = [alt.Tooltip("Country:N"), alt.Tooltip("year:O", title="Year"), alt.Tooltip
 PICK = alt.selection_point(name="pick", fields=["year", "iso3"], on="click", empty=False)
 
 
-def watermark(y):
-    """The year in big faint digits behind the scatter, as in the HTML version."""
-    return alt.Chart(pd.DataFrame({"t": [0]})).mark_text(
-        x=alt.expr("width / 2"), y=alt.expr("height / 2"), text=str(y), fontSize=77, fontWeight=600, color=INK,
-        opacity=.06, baseline="middle", align="center")
 
 
-def sc_strip(ax):
-    """Grey strip left of the log axis for points without arms received."""
-    if not ax["any_zero"]:
-        return []
-    s = pd.DataFrame({"x": [ax["strip"][0]], "x2": [ax["strip"][1]]})
-    return [alt.Chart(s).mark_rect(color=LINE, opacity=.6).encode(x=alt.X("x:Q", scale=alt.Scale(type="log")), x2="x2:Q")]
-
-
-def sc_wraps(d, x, y):
-    """Bands along a path wherever two consecutive years both had an armed conflict: solid when both were war,
-    dotted otherwise (as in the HTML version)."""
-    rows = []
-    for iso, t in d.sort_values("year").groupby("iso3"):
-        prev = None
-        for xv, yv, yr, c in t[["x", "democracy_index", "year", "intensity"]].itertuples(index=False):
-            if prev is not None and prev[2] == yr - 1 and prev[3] and c:
-                kind = "war" if prev[3] == 2 and c == 2 else "minor"
-                seg = f"{iso}{yr}"
-                rows += [dict(x=prev[0], democracy_index=prev[1], seg=seg, kind=kind, k=0), dict(x=xv, democracy_index=yv, seg=seg, kind=kind, k=1)]
-            prev = (xv, yv, yr, c)
-    w = pd.DataFrame(rows, columns=["x", "democracy_index", "seg", "kind", "k"])
-    out = []
+def sc_common(x, yy):
+    """Layers of both scatters: the corner points that set the axes, the year as a faint watermark, the grey strip
+    for points without arms received (with its "none" label), and the conflict bands along the paths."""
+    layers = [
+        alt.Chart(alt.NamedData("sc_dom")).mark_point(opacity=0, size=0).encode(x, yy),
+        alt.Chart(alt.NamedData("sc_mark")).mark_text(
+            x=alt.expr("width / 2"), y=alt.expr("height / 2"), fontSize=77, fontWeight=600, color=INK, opacity=.06,
+            baseline="middle", align="center").encode(text="t:N"),
+        alt.Chart(alt.NamedData("sc_strip")).mark_rect(color=LINE, opacity=.6).encode(x, x2="x2:Q"),
+        alt.Chart(alt.NamedData("sc_none")).mark_text(color=MUTED, fontSize=7.7, baseline="bottom", dy=-4).encode(
+            x, y=alt.value("height"), text=alt.value("none")),
+    ]
     for kind, (colour, width, dash) in WRAP.items():
-        out.append(alt.Chart(w[w["kind"] == kind]).mark_line(color=colour, strokeWidth=width, strokeDash=dash, strokeCap="round")
-                   .encode(x, y, detail="seg:N", order="k:Q"))
-    return out
+        layers.append(alt.Chart(alt.NamedData("sc_wraps")).transform_filter(f"datum.kind == '{kind}'")
+                      .mark_line(color=colour, strokeWidth=width, strokeDash=dash, strokeCap="round")
+                      .encode(x, yy, detail="seg:N", order="k:Q"))
+    return layers
 
 
-def fade(years, start, y, low=.22):
-    """Opacity by age along a path: the year itself fully visible, the start of the path at `low`."""
-    span = max(y - start, 1)
-    return low + (1 - low) * (np.clip((years - start) / span, 0, 1) ** 1.4)
-
-
-def sc_path(d, y, start, x, yy, colour, dash=None, width=2.2):
-    """A path drawn as one segment per pair of consecutive years, each as visible as its newer end is recent (older:
-    fainter), newest on top. A dark casing under every segment keeps crossing stretches apart when a path doubles
-    back on itself."""
-    segs = []
-    for iso, t in d.sort_values("year").groupby("iso3"):
-        t = t[["x", "democracy_index", "year", "iso3"] + (["dash"] if "dash" in t else [])]
-        nxt = t.shift(-1)
-        s = t.assign(x2=nxt["x"], y2=nxt["democracy_index"], year=nxt["year"]).iloc[:-1]
-        segs.append(s)
-    if not segs:
-        return []
-    s = pd.concat(segs).dropna(subset=["x2", "y2"])
-    s = s[s["year"] <= y].assign(op=lambda f: fade(f["year"], start, y)).sort_values("year")
+def sc_path_layers(x, yy, colour, dash=None, width=2.2):
+    """A path as one segment per pair of consecutive years, as visible as its newer end is recent: one casing and one
+    colour layer per decade of age (8 decades, oldest first), so a newer stretch cuts cleanly across an older one."""
     enc = dict(x2="x2:Q", y2="y2:Q", opacity=alt.Opacity("op:Q", scale=None), order="year:Q")
     out = []
-    # casing and colour per decade of age, oldest first, so a newer stretch cuts cleanly across an older one
-    for age in sorted(((y - s["year"]) // 10).unique(), reverse=True):
-        g = s[(y - s["year"]) // 10 == age]
-        casing = alt.Chart(g).mark_rule(color=BG, strokeWidth=width + 2.6, strokeCap="round").encode(x, yy, **enc)
-        col = (alt.Chart(g).mark_rule(color=colour, strokeWidth=width, strokeCap="round") if isinstance(colour, str)
-               else alt.Chart(g).mark_rule(strokeWidth=width, strokeCap="round").encode(color=colour))
+    for age in range(7, -1, -1):
+        g = alt.Chart(alt.NamedData("sc_path")).transform_filter(f"datum.age == {age}")
+        casing = g.mark_rule(color=BG, strokeWidth=width + 2.6, strokeCap="round").encode(x, yy, **enc)
+        col = (g.mark_rule(color=colour, strokeWidth=width, strokeCap="round") if isinstance(colour, str)
+               else g.mark_rule(strokeWidth=width, strokeCap="round").encode(color=colour))
         if dash is not None:
             col = col.encode(strokeDash=dash)
         out += [casing, col.encode(x, yy, **enc)]
@@ -521,6 +501,98 @@ def sc_path(d, y, start, x, yy, colour, dash=None, width=2.2):
 def sc_finish(layers):
     return (alt.layer(*layers).properties(height=SC_H)
             .configure(background="transparent", font=FONT + ", sans-serif").configure_view(stroke=None))
+
+
+@st.cache_resource
+def scatter_single_spec(colour, narrow):
+    """The scatter of one country, the same for every year (the data comes from scatter_single)."""
+    x, yy = sc_enc(narrow)
+    return sc_finish(sc_common(x, yy) + [
+        alt.Chart(alt.NamedData("sc_later")).mark_line(color=colour, strokeWidth=1, opacity=.18, strokeDash=[3, 3])
+        .encode(x, yy, order="year:Q"),
+        *sc_path_layers(x, yy, colour, width=2.4),
+        alt.Chart(alt.NamedData("sc_pts")).mark_point(filled=True, color=colour, stroke="#111110", cursor="pointer")
+        .encode(x, yy, size=alt.Size("size:Q", scale=None), strokeWidth=alt.StrokeWidth("ring:Q", scale=None),
+                opacity=alt.Opacity("op:Q", scale=None), order="year:Q", tooltip=TT)
+        .add_params(PICK),
+        alt.Chart(alt.NamedData("sc_dec")).mark_text(align="left", dx=6, dy=-8, color=MUTED, fontSize=7.7)
+        .encode(x, yy, text="year:N"),
+        alt.Chart(alt.NamedData("sc_now")).mark_point(filled=True, color=colour, size=330, stroke=INK)
+        .encode(x, yy, strokeWidth=alt.StrokeWidth("nring:Q", scale=None)),
+        alt.Chart(alt.NamedData("sc_now")).mark_text(dy=-18, color=INK, fontSize=9.1, fontWeight=600)
+        .encode(x, yy, text="year:N"),
+    ])
+
+
+@st.cache_resource
+def scatter_compare_spec(isos, colours, dashes, narrow):
+    """The scatter of several countries, the same for every year (the data comes from scatter_compare)."""
+    x, yy = sc_enc(narrow)
+    colour = alt.Color("iso3:N", scale=alt.Scale(domain=list(isos), range=list(colours)), legend=None)
+    dash = alt.StrokeDash("dash:N", scale=alt.Scale(domain=["solid", "dot"], range=[[1, 0], [2, 3]]), legend=None)
+    lab = alt.Chart(alt.NamedData("sc_lab"))
+    return sc_finish(sc_common(x, yy) + sc_path_layers(x, yy, colour, dash) + [
+        alt.Chart(alt.NamedData("sc_pts")).mark_point(filled=True, stroke="#111110", cursor="pointer")
+        .encode(x, yy, colour, size=alt.Size("size:Q", scale=None), strokeWidth=alt.StrokeWidth("ring:Q", scale=None),
+                opacity=alt.Opacity("op:Q", scale=None), order="z:Q", tooltip=TT)
+        .add_params(PICK),
+        lab.transform_filter("datum.side == 'right'").mark_text(align="left", dx=12, color=INK, fontSize=8.4)
+        .encode(x, yy, text="label:N"),
+        lab.transform_filter("datum.side == 'left'").mark_text(align="right", dx=-12, color=INK, fontSize=8.4)
+        .encode(x, yy, text="label:N"),
+    ])
+
+
+def rows(df, cols=None):
+    """A DataFrame as plain rows for a named dataset (NaN as None)."""
+    df = df if cols is None else df[[c for c in cols if c in df]]
+    return df.astype(object).where(df.notna(), None).to_dict("records")
+
+
+def sc_wrap_rows(d):
+    """Bands along a path wherever two consecutive years both had an armed conflict: kind "war" when both were war,
+    "minor" otherwise (drawn solid and dotted, as in the HTML version)."""
+    out = []
+    for iso, t in d.sort_values("year").groupby("iso3"):
+        prev = None
+        for xv, yv, yr, c in t[["x", "democracy_index", "year", "intensity"]].itertuples(index=False):
+            if prev is not None and prev[2] == yr - 1 and prev[3] and c:
+                kind = "war" if prev[3] == 2 and c == 2 else "minor"
+                seg = f"{iso}{yr}"
+                out += [dict(x=float(prev[0]), democracy_index=float(prev[1]), seg=seg, kind=kind, k=0),
+                        dict(x=float(xv), democracy_index=float(yv), seg=seg, kind=kind, k=1)]
+            prev = (xv, yv, yr, c)
+    return out
+
+
+def fade(years, start, y, low=.22):
+    """Opacity by age along a path: the year itself fully visible, the start of the path at `low`."""
+    span = max(y - start, 1)
+    return low + (1 - low) * (np.clip((years - start) / span, 0, 1) ** 1.4)
+
+
+def sc_path_rows(d, y, start):
+    """Segments between consecutive years up to `y`, with their opacity (fading with age) and decade of age."""
+    segs = []
+    for iso, t in d.sort_values("year").groupby("iso3"):
+        t = t[["x", "democracy_index", "year", "iso3"] + (["dash"] if "dash" in t else [])]
+        nxt = t.shift(-1)
+        segs.append(t.assign(x2=nxt["x"], y2=nxt["democracy_index"], year=nxt["year"]).iloc[:-1])
+    if not segs:
+        return []
+    s = pd.concat(segs).dropna(subset=["x2", "y2"])
+    s = s[s["year"] <= y].assign(op=lambda f: fade(f["year"], start, y), age=lambda f: ((y - f["year"]) // 10).clip(upper=7))
+    return rows(s.sort_values("year"))
+
+
+def sc_frame(ax, y):
+    """The data every scatter has: corners (axes), watermark, the "none" strip and its label."""
+    lo, hi = ax["range"]
+    y0, y1 = ax["y"]
+    strip = [{"x": ax["strip"][0], "x2": ax["strip"][1]}] if ax["any_zero"] else []
+    return {"sc_dom": [{"x": 10 ** lo, "democracy_index": y0}, {"x": 10 ** hi, "democracy_index": y1}],
+            "sc_mark": [{"t": str(y)}], "sc_strip": strip,
+            "sc_none": [{"x": ax["none_x"]}] if ax["any_zero"] else []}
 
 
 def label_sides(pts, ax, width_px=480, height_px=370):
@@ -547,37 +619,30 @@ def label_sides(pts, ax, width_px=480, height_px=370):
 
 @st.cache_data
 def scatter_single(iso, a, b, y, full):
+    """The data of one country's scatter at year `y` and the arguments of its spec (scatter_single_spec)."""
     d = period_panel((iso,), a, b).dropna(subset=["democracy_index"])
     if d.empty:
         return None
     ax = scatter_axis(d, d, full)
     d = sc_prep(d, ax).sort_values("year")
-    x, yy = sc_axes(ax)
-    c = COL[iso]
     d["size"], d["ring"] = d["intensity"].map(SIZE), d["intensity"].map(RING)
-    dec = d[(d["year"] % 10 == 0) & (d["year"] != y)]
-    now = d[d["year"] == y]
     # the path up to the year fades with age (the year itself strongest); the years after it stay as a faint line
     d["op"] = np.where(d["year"] <= y, fade(d["year"], a, y) * .95, .14)
-    later = d[d["year"] >= y]
-    layers = [watermark(y)] + sc_strip(ax) + sc_wraps(d[d["year"] <= y], x, yy) + [
-        alt.Chart(later).mark_line(color=c, strokeWidth=1, opacity=.18, strokeDash=[3, 3]).encode(x, yy, order="year:Q"),
-        *sc_path(d, y, a, x, yy, c, width=2.4),
-        alt.Chart(d.sort_values("year")).mark_point(filled=True, color=c, stroke="#111110", cursor="pointer")
-        .encode(x, yy, size=alt.Size("size:Q", scale=None), strokeWidth=alt.StrokeWidth("ring:Q", scale=None),
-                opacity=alt.Opacity("op:Q", scale=None), order="year:Q", tooltip=TT)
-        .add_params(PICK),
-        alt.Chart(dec).mark_text(align="left", dx=6, dy=-8, color=MUTED, fontSize=7.7).encode(x, yy, text="year:N"),
-        alt.Chart(now).mark_point(filled=True, color=c, size=330, stroke=INK,
-                                  strokeWidth=max(1.5, RING[int(now["intensity"].iloc[0])]) if len(now) else 1.5).encode(x, yy),
-        alt.Chart(now).mark_text(dy=-18, color=INK, fontSize=9.1, fontWeight=600).encode(x, yy, text="year:N"),
-    ]
-    return sc_finish(layers), ax["any_zero"]
+    now = d[d["year"] == y].assign(nring=lambda f: f["intensity"].map(lambda c: max(1.5, RING[int(c)])))
+    data = {**sc_frame(ax, y),
+            "sc_wraps": sc_wrap_rows(d[d["year"] <= y]),
+            "sc_later": rows(d[d["year"] >= y], ["x", "democracy_index", "year"]),
+            "sc_path": sc_path_rows(d, y, a),
+            "sc_pts": rows(d),
+            "sc_dec": rows(d[(d["year"] % 10 == 0) & (d["year"] != y)], ["x", "democracy_index", "year"]),
+            "sc_now": rows(now, ["x", "democracy_index", "year", "nring"])}
+    return {"spec": ("single", COL[iso], is_narrow(ax)), "data": data, "any_zero": ax["any_zero"]}
 
 
 @st.cache_data
 def scatter_compare(isos, a, b, y, follow, full, whole=False):
-    """whole: the followed countries' paths from the start of the period (fading with age), else the last 10 years."""
+    """The data of the comparison scatter at year `y` and the arguments of its spec (scatter_compare_spec).
+    whole: the followed countries' paths from the start of the period (fading with age), else the last 10 years."""
     start = a if whole else max(Y0, y - 10)
     d = period_panel(isos, start, y).dropna(subset=["democracy_index"])
     if d.empty or not (d["year"] == y).any():
@@ -586,9 +651,6 @@ def scatter_compare(isos, a, b, y, follow, full, whole=False):
     visible = d[d["iso3"].isin(focus) | (d["year"] == y)]
     ax = scatter_axis(visible, period_panel(isos, a, b).dropna(subset=["democracy_index"]), full)
     d = sc_prep(d, ax)
-    x, yy = sc_axes(ax)
-    colour = alt.Color("iso3:N", scale=alt.Scale(domain=list(isos), range=[COL[i] for i in isos]), legend=None)
-    dash = alt.StrokeDash("dash:N", scale=alt.Scale(domain=["solid", "dot"], range=[[1, 0], [2, 3]]), legend=None)
     d["dash"] = d["iso3"].map(DASH)
     trail = d[d["iso3"].isin(focus)].sort_values(["iso3", "year"])
     now = d[d["year"] == y]
@@ -603,15 +665,22 @@ def scatter_compare(isos, a, b, y, follow, full, whole=False):
     lab = now[now["iso3"].isin(focus)].assign(label=lambda f: f["country_name"].map(short_name))
     sides = label_sides(lab, ax)
     lab = lab.assign(side=lab["iso3"].map(sides)).dropna(subset=["side"])
-    layers = [watermark(y)] + sc_strip(ax) + sc_wraps(trail[trail["year"] >= y - 10], x, yy) + sc_path(trail, y, start, x, yy, colour, dash) + [
-        alt.Chart(pts).mark_point(filled=True, stroke="#111110", cursor="pointer")
-        .encode(x, yy, colour, size=alt.Size("size:Q", scale=None), strokeWidth=alt.StrokeWidth("ring:Q", scale=None),
-                opacity=alt.Opacity("op:Q", scale=None), order="z:Q", tooltip=TT)
-        .add_params(PICK),
-        alt.Chart(lab[lab["side"] == "right"]).mark_text(align="left", dx=12, color=INK, fontSize=8.4).encode(x, yy, text="label:N"),
-        alt.Chart(lab[lab["side"] == "left"]).mark_text(align="right", dx=-12, color=INK, fontSize=8.4).encode(x, yy, text="label:N"),
-    ]
-    return sc_finish(layers), ax["any_zero"]
+    data = {**sc_frame(ax, y),
+            "sc_wraps": sc_wrap_rows(trail[trail["year"] >= y - 10]),
+            "sc_path": sc_path_rows(trail, y, start),
+            "sc_pts": rows(pts),
+            "sc_lab": rows(lab, ["x", "democracy_index", "label", "side"])}
+    spec = ("compare", tuple(isos), tuple(COL[i] for i in isos), tuple(DASH[i] for i in isos), is_narrow(ax))
+    return {"spec": spec, "data": data, "any_zero": ax["any_zero"]}
+
+
+def scatter_chart(sc):
+    """The fixed spec of a scatter and its data for this year (see scatter_single / scatter_compare)."""
+    kind, *args = sc["spec"]
+    chart = scatter_single_spec(*args) if kind == "single" else scatter_compare_spec(*args)
+    spec = dict(spec_of(chart))
+    spec["datasets"] = {**spec.get("datasets", {}), **swapped("cc_scatter", sc["data"])}
+    return spec
 
 
 # ------------------------------------------------------------------ timelines
@@ -1321,7 +1390,8 @@ def body():
                 st.info(f"No V-Dem data in {y} for {'this country' if single else 'these countries'}. Move the year or pick another period.",
                         icon=":material/info:")
             else:
-                st.altair_chart(sc[0], key="cc_scatter", on_select=scatter_clicked, selection_mode="pick", width="stretch")
+                st.vega_lite_chart(scatter_chart(sc), key="cc_scatter", on_select=scatter_clicked, selection_mode="pick",
+                                   width="stretch")
                 if not single:
                     have = set(now.index[now["democracy_index"].notna()])
                     muted_list(f"Not in the scatter, no data for {y}", [i for i in isos if i not in have])

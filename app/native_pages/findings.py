@@ -5,6 +5,7 @@ plots of the B, C and D models, (d) the democracy of the arms suppliers over tim
 (Vega-Lite): hover a year, a horizon or a row for its numbers; every chart has Streamlit's full-screen button.
 """
 
+import math
 import re
 
 import altair as alt
@@ -12,6 +13,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+import native_data as nd
 import native_results as nr
 
 FONT, MONO = "IBM Plex Sans, sans-serif", "IBM Plex Mono, ui-monospace, monospace"
@@ -346,8 +348,29 @@ def summary():
                 None if c3 is None else ci_txt(c3["ci_low"], c3["ci_high"]))
     a1k1 = term("A1_k1", "onset")
     if a1k1 is not None:
-        st.caption(f"{N_ONSETS} conflict onsets in {int(a1k1['n_countries'])} countries · {int(a1k1['n_obs']):,} "
-                   f"country-years · 1950 to 2025. On the democracy index from 0 to 1.")
+        st.caption(f"{N_ONSETS} conflict onsets in {int(a1k1['n_countries'])} countries, 1950 to 2025, on the democracy "
+                   f"index from 0 to 1. The panel has {len(nd.load_panel()):,} country-years; the regressions use "
+                   f"{int(a1k1['n_obs']):,} (one year after onset) and fewer for later years, because each country's first "
+                   "5 years have no 5-year arms history yet and its last years have no later democracy value.")
+    year7()
+
+
+def p_value(r):
+    """Two-sided p-value of a reg_results.csv row from its coefficient and standard error (normal approximation)."""
+    return math.erfc(abs(r["coef"] / r["se"]) / math.sqrt(2))
+
+
+def year7():
+    """The same results at year 7, the year the presentation slides show, so the two never look like they disagree."""
+    e = es[(es["group"] == "all") & (es["t"] == 7)] if es is not None and not es.empty else pd.DataFrame()
+    b1, b2 = term("A1_k7", "onset"), term("A1_k7", "onset:arms_z")
+    if e.empty or b1 is None or b2 is None:
+        return
+    e = e.iloc[0]
+    st.caption(f"**At year 7, as on our slides:** event study {nr.sgn(e['coef'])} ({ci_txt(e['ci_low'], e['ci_high'])}); "
+               f"onset {nr.sgn(b1['coef'])} ({ci_txt(b1['ci_low'], b1['ci_high'])}, p = {p_value(b1):.2f}); "
+               f"onset × arms imports {nr.sgn(b2['coef'])} ({ci_txt(b2['ci_low'], b2['ci_high'])}, p = {p_value(b2):.2f}). "
+               "The cards above show years 6 to 9 (question 1) and year 5 (questions 2 and 3), from the same results.")
 
 
 def estimate(latex, lines):
@@ -475,7 +498,8 @@ def q3_card():
                 st.info("Not available yet: the supplier regression of notebook 08 has not been run.",
                         icon=":material/hourglass_empty:")
             else:
-                st.markdown("**The regression**", help=dict((t, d) for _, t, d in nr.FOREST).get("Who supplied the arms (C)"))
+                st.markdown("**Regression: arms from democracies vs. autocracies, 5 and 10 years after onset**",
+                            help=dict((t, d) for _, t, d in nr.FOREST).get("Who supplied the arms (C)"))
                 st.altair_chart(forest(rows), key="fd_forest_C", width="stretch",
                                 alt="Supplier democracy before onset and the change in democracy after it, with 95% intervals")
                 estimate(r"y^{(k)}_{i,t} = \beta_1\,\text{onset} + \beta_2\,\text{onset}\times\text{arms}^{z} + "
@@ -495,11 +519,14 @@ def q3_card():
                                          ("Autocratic recipients", nr.REG_COLS[0], "━")]))
                 st.altair_chart(sup_chart(), key="fd_sup", width="stretch",
                                 alt="Mean democracy of arms suppliers per year, 1950 to 2025")
-        if res_src == "real" and c3 is not None:
+        c3_10 = term("C3_k10", "onset:sup_dem_pre5")
+        if res_src == "real" and c3 is not None and c3_10 is not None:
+            # the numbers from reg_results.csv, so they always match the card above
             notebook_note("C", "Countries whose arms in the five years before a conflict came mostly from democratic "
                           "suppliers show about the same change in democracy after onset as countries supplied mostly by "
-                          "autocracies: −0.005 after 5 years (95% CI −0.063 to +0.053) and −0.037 after 10 years (−0.118 to "
-                          "+0.044), comparing countries with similar amounts of arms imports. Both intervals include zero and "
+                          f"autocracies: {nr.sgn(c3['coef'])} after 5 years (95% CI {ci_txt(c3['ci_low'], c3['ci_high'])}) "
+                          f"and {nr.sgn(c3_10['coef'])} after 10 years ({ci_txt(c3_10['ci_low'], c3_10['ci_high'])}), "
+                          "comparing countries with similar amounts of arms imports. Both intervals include zero and "
                           "are wide, so a modest difference in either direction cannot be ruled out. The sample is the 243 "
                           "onsets in countries that imported arms in the five years before, and supplier democracy may go "
                           "along with other things, such as Cold War alignment, that the model does not capture.")

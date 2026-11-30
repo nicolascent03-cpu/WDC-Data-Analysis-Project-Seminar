@@ -2,6 +2,9 @@ pandas>=3.0
 openpyxl
 matplotlib>=3.8
 streamlit>=1.66
+altair>=5
+pydeck
+numpy
 jupyter
 nbstripout
 plotly

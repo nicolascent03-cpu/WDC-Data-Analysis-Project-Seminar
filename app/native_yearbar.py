@@ -64,14 +64,16 @@ def _spec():
 def year_line(key, y, p0, p1, on_pick):
     """Draw the year line for year `y` in the period p0 to p1. A click calls `on_pick(year)`."""
     spec = dict(_spec())
-    # a marker field of alternating length: Streamlit's browser side swaps the data only when its size changes
-    # (its data "hash" is made of shape and byte size, not values), so without it the line stayed on the old year
-    flag = f"_yl_flip_{key}"
-    flip = st.session_state[flag] = not st.session_state.get(flag, False)
+    # a marker field whose length steps through 97 lengths: Streamlit's browser side swaps the data only when its
+    # size changes (its data "hash" is made of shape and byte size, not values), so without it the line stayed on the
+    # old year; a counter rather than two lengths, because a Play step cut off by the next one never reached the browser
+    flag = f"_yl_count_{key}"
+    count = st.session_state[flag] = st.session_state.get(flag, -1) + 1
+    pad = "x" * (8 * (count % 97))
     spec["datasets"] = {
-        "yl_state": [{"lo": Y0, "hi": Y1, "p0": p0, "p1": p1, "y": y, "_size": "x" * 64 if flip else ""}],
+        "yl_state": [{"lo": Y0, "hi": Y1, "p0": p0, "p1": p1, "y": y, "_size": pad}],
         "yl_years": [{"year": t, "x0": t - 0.5, "x1": t + 0.5, "inp": p0 <= t <= p1, "cur": y,
-                      "_size": ("x" * 64 if flip else "") if t == Y0 else ""} for t in range(Y0, Y1 + 1)],
+                      "_size": pad if t == Y0 else ""} for t in range(Y0, Y1 + 1)],
     }
 
     def picked():

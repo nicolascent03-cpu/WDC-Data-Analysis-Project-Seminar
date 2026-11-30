@@ -29,6 +29,19 @@ the Streamlit app.
 - **Full size button on the World map:** the map fills the window, zoom is on, and the year bar stays at the bottom. Streamlit's own fullscreen view covers the year bar and cannot be changed without CSS.
 - **Menu order:** Start, World map, Countries & compare, Findings, About the data. The Start page buttons follow the same order.
 
+**Trend charts on the online app:**
+- **The skipping was real only online.** At 2×, the democracies chart moved 15 times in 25 years, imports 11 and exports 7. Locally it was always 25.
+  - On the online server a Play step takes about 0.3 s, as long as a step at 2×. The next step cuts the last one off, so the charts at the bottom of the map card were often not sent.
+  - When they were sent again, the size marker had flipped back to the size the browser still held, so the browser ignored the new data.
+- **Fixes:**
+  - The size marker now steps through 97 lengths instead of two.
+  - No Play step is faster than 0.45 s, so the online server can finish each one.
+  - Every mark of the trend charts is clipped to the plot, and the river's year line too.
+  - The river's headline is only centred where it has room.
+  - Locally every chart now shows every year at 2× and never changes size.
+
+**Why:** "still doing it, is there no fix??".
+
 **Trend charts without lag or squeezing:**
 - **No more skipped years:** each step used to re-send and redraw every dataset of every chart, even the 1950–2025 lines that never change. Now only data whose values changed is swapped. At 2× speed every chart shows every year.
 - **No more stretching:**

@@ -32,6 +32,9 @@ TITLES = {"Regimes": "Regimes and conflicts", "Arms flows": "Arms deliveries", "
 PERIOD_SPACE = 255  # px left empty in the year bar where the period buttons (1950–2025, Cold War, Since 1992) were
 SPEEDS = {"0.5×": 0.5, "1×": 1.0, "2×": 2.0}
 PACE = {"Regimes": 0.6, "Arms flows": 1.5, "Arms build-up": 1.0}  # seconds per year at 1×, calmer for the busier maps
+# no Play step faster than this: on the online server a step takes about 0.3 s, and a step that starts before the last
+# one is done cuts it off, so the charts at the bottom of the map card were not drawn and skipped years
+MIN_STEP = 0.45
 MAP_H = 300           # nominal map height (bubble sizes, side panel); the drawn map follows its width (MAP_HEIGHT)
 SIDE_H = MAP_H + 40   # side panel: as tall as the map plus its badge line
 MAP_MAX_H = 560       # the map never gets taller than this on very wide screens
@@ -209,8 +212,9 @@ def sized(key, data):
     Streamlit's browser side swaps a chart's data only when the data's "hash" changes, and that hash is made of the
     number of rows and columns and the size in bytes, not the values. A new year with the same number of rows and
     digits (the trend charts, the year line) looked unchanged, so those charts stayed on an old year. So a dataset
-    whose values changed gets a marker field in its first row whose length alternates (0 or 64 characters), which
-    always changes its size; a dataset that did not change keeps its marker, keeps its size, and is not redrawn
+    whose values changed gets a marker field in its first row whose length steps through 97 lengths, which changes
+    its size against anything the browser may still hold; a dataset that did not change keeps its marker, keeps its
+    size, and is not redrawn
     (re-sending all data on every step made the charts lag and skip years)."""
     out = {}
     for name, rows in data.items():
@@ -220,9 +224,12 @@ def sized(key, data):
         flag = f"_wm_size_{key}_{name}"
         digest = hash(repr(rows))
         last = ss.get(flag)
-        flip = last[1] if last and last[0] == digest else not (last[1] if last else False)
-        ss[flag] = (digest, flip)
-        out[name] = [{**rows[0], "_size": "x" * 64 if flip else ""}] + rows[1:]
+        # a counter, not a flip between two lengths: a Play step can be cut off by the next one before its charts
+        # reach the browser (on the slower online server), and with two lengths the next send then had the same size
+        # as what the browser still held, so it was ignored and the chart stayed behind for several years
+        count = last[1] if last and last[0] == digest else (last[1] + 1 if last else 0)
+        ss[flag] = (digest, count)
+        out[name] = [{**rows[0], "_size": "x" * (8 * (count % 97))}] + rows[1:]
     return out
 
 
@@ -947,7 +954,7 @@ def river_spec(names, colours, unit, share, ph):
     marks = alt.Chart(alt.NamedData("riv_marks"))
     ussr_mark, now_mark = marks.transform_filter("datum.kind == 'ussr'"), marks.transform_filter("datum.kind == 'now'")
     ussr = ussr_mark.mark_rule(color=MUTED, strokeDash=[2, 3], strokeWidth=1).encode(x="year:Q")
-    now = now_mark.mark_rule(color=INK, strokeWidth=2).encode(x="year:Q")
+    now = now_mark.mark_rule(color=INK, strokeWidth=2, clip=True).encode(x="year:Q")  # clipped: on 2025 it sits on the edge
     # names written on the bands, at each band's thickest year, and the 1991 note inside the plot (as the HTML rivers)
     band_names = alt.Chart(alt.NamedData("riv_names")).mark_text(color=INK, fontSize=7.7, fontWeight=500).encode(
         x="year:Q", y=alt.Y("mid:Q", axis=yax), text="series:N")
@@ -986,7 +993,8 @@ def river(key, series, y, label, share=False):
     names, colours, unit = RIVERS[key]
     assert list(series) == names
     long, tips = river_data(series, unit)
-    align = "left" if y < Y0 + 12 else "right" if y > Y1 - 12 else "center"
+    # centred only where it has room on both sides: a headline reaching outside the plot made the river shrink
+    align = "left" if y < Y0 + 22 else "right" if y > Y1 - 22 else "center"
     marks = pd.DataFrame({"year": [1991, y], "kind": ["ussr", "now"], "label": ["", label], "align": ["", align]})
     data = {"riv_long": long.to_dict("records"), "riv_tips": tips.assign(cur=y).to_dict("records"),
             "riv_names": river_labels(long, share, RIVER_PH).to_dict("records"), "riv_marks": marks.to_dict("records")}
@@ -1050,11 +1058,14 @@ def trend_spec(names, colours, mark, y_title, y_format):
     yy = alt.Y("value:Q", axis=alt.Axis(title=y_title, tickCount=3, grid=True, domain=False, ticks=False,
                                        format=y_format), scale=alt.Scale(nice=True, zero=True))
     rows = alt.Chart(alt.NamedData("tr_rows"))
-    body = (rows.mark_bar(opacity=.75, width={"band": .8}) if mark == "bar"
-            else rows.mark_line(strokeWidth=1.8, interpolate="monotone")).encode(x=x, y=yy, color=colour)
+    # every mark clipped to the plot: Vega leaves clipped marks out when it fits the chart to its box, so a dot or a
+    # line on the edge can never make the plot shrink by a pixel
+    body = (rows.mark_bar(opacity=.75, width={"band": .8}, clip=True) if mark == "bar"
+            else rows.mark_line(strokeWidth=1.8, interpolate="monotone", clip=True)).encode(x=x, y=yy, color=colour)
     now = alt.Chart(alt.NamedData("tr_now"))
-    rule = now.transform_filter("datum.k == 0").mark_rule(color=INK, strokeWidth=1.5).encode(x="year:Q")
-    dots = now.mark_circle(size=40, opacity=1, stroke=SURF, strokeWidth=1).encode(x="year:Q", y="value:Q", color=colour)
+    rule = now.transform_filter("datum.k == 0").mark_rule(color=INK, strokeWidth=1.5, clip=True).encode(x="year:Q")
+    dots = now.mark_circle(size=40, opacity=1, stroke=SURF, strokeWidth=1, clip=True).encode(
+        x="year:Q", y="value:Q", color=colour)
     # one invisible column per year: hovering shows the year at the bottom, a click jumps there (as on the river)
     years = alt.Chart(alt.NamedData("tr_years"))
     hover = alt.selection_point(name="tr_hover", fields=["year"], on="pointerover", clear="pointerout", empty=False)
@@ -1235,7 +1246,7 @@ def buildup_row_clicked():
 
 
 # ------------------------------------------------------------------ the map card (re-run on its own while playing)
-@st.fragment(run_every=PACE[mode] / SPEEDS[speed] if ss["playing"] else None)
+@st.fragment(run_every=max(MIN_STEP, PACE[mode] / SPEEDS[speed]) if ss["playing"] else None)
 def map_card():
     if ss.pop("_wm_go", None):
         st.switch_page(COMPARE)

@@ -64,9 +64,14 @@ def _spec():
 def year_line(key, y, p0, p1, on_pick):
     """Draw the year line for year `y` in the period p0 to p1. A click calls `on_pick(year)`."""
     spec = dict(_spec())
+    # a marker field of alternating length: Streamlit's browser side swaps the data only when its size changes
+    # (its data "hash" is made of shape and byte size, not values), so without it the line stayed on the old year
+    flag = f"_yl_flip_{key}"
+    flip = st.session_state[flag] = not st.session_state.get(flag, False)
     spec["datasets"] = {
-        "yl_state": [{"lo": Y0, "hi": Y1, "p0": p0, "p1": p1, "y": y}],
-        "yl_years": [{"year": t, "x0": t - 0.5, "x1": t + 0.5, "inp": p0 <= t <= p1, "cur": y} for t in range(Y0, Y1 + 1)],
+        "yl_state": [{"lo": Y0, "hi": Y1, "p0": p0, "p1": p1, "y": y, "_size": "x" * 64 if flip else ""}],
+        "yl_years": [{"year": t, "x0": t - 0.5, "x1": t + 0.5, "inp": p0 <= t <= p1, "cur": y,
+                      "_size": ("x" * 64 if flip else "") if t == Y0 else ""} for t in range(Y0, Y1 + 1)],
     }
 
     def picked():

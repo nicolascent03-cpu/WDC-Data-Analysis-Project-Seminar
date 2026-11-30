@@ -126,6 +126,16 @@ mode = ss["wm_mode"] if ss.get("wm_mode") in MODES else "Regimes"
 BIG = bool(ss.get("wm_big"))
 speed = ss["wm_speed"] if ss.get("wm_speed") in SPEEDS else "1×"
 
+ALL_SUP = "All suppliers"
+
+
+@st.cache_data
+def all_suppliers():
+    """Every state that delivered major arms in 1950 to 2025, by name (the main suppliers first, then A to Z)."""
+    names = sorted(set(flows.loc[flows["tiv"] > 0, "supplier"]) - set(SUP_ORDER), key=str.casefold)
+    return [s for s in SUP_ORDER[:-1]] + [s for s in names if not nd.is_non_state(s)]
+
+
 # ------------------------------------------------------------------ sidebar: options of the mode, then the country card
 with st.sidebar:
     if mode != "Arms build-up":  # build-up has no options of its own
@@ -138,8 +148,11 @@ with st.sidebar:
                                      format_func=lambda n: f"Top {n}", width="stretch") or 25
         share = st.segmented_control("River shows", ["Amount", "Share of world total"], default="Amount", key="wm_share",
                                      required=True, width="stretch") == "Share of world total"
-        highlight = st.selectbox("Highlight a supplier", SUP_ORDER[:-1], index=None, key="wm_highlight",
-                                 placeholder="All suppliers")
+        # every supplier of 1950 to 2025 can be picked (type to search, e.g. Switzerland); "All suppliers" first
+        pick = st.selectbox("Highlight a supplier", [ALL_SUP] + all_suppliers(), key="wm_highlight",
+                            help="Draws every delivery of that supplier in the year, with the year's largest deliveries "
+                                 "dimmed behind them.")
+        highlight = None if pick == ALL_SUP else pick
         tint = st.toggle("Tint countries by main supplier (last 5 years)", value=True, key="wm_tint")
     if mode != "Arms build-up":
         st.divider()
@@ -152,6 +165,7 @@ with st.sidebar:
 # ------------------------------------------------------------------ chart helpers
 NO_REG = "#5b5850"
 ACC_BAR = "#8a857c"  # bars of the trend charts (grey, as the arms bars of Countries & compare)
+EXPORTER_COLS = [nd.supplier_colour("United States"), nd.supplier_colour("Soviet Union"), nd.OTHER_COLOUR]
 SURF = "#1a1a19"  # card surface: the borders between countries
 BLD_DOMAIN = REG_LABELS + ["No regime data"]
 
@@ -171,10 +185,28 @@ def steady(key, build, data):
     store = _specs()
     if key not in store:
         spec = build()
-        store[key] = spec if isinstance(spec, dict) else spec.to_dict()
+        spec = spec if isinstance(spec, dict) else spec.to_dict()
+        if key[0] != "map":
+            # the width follows the page, the plot keeps its height: with Streamlit's default "fit", Vega shrinks the
+            # plot whenever a mark reaches outside it (the hovered year, a label), so the chart changed size on a click
+            spec["autosize"] = {"type": "fit-x", "contains": "padding"}
+        store[key] = spec
     spec = dict(store[key])
-    spec["datasets"] = {**store[key].get("datasets", {}), **data}
+    spec["datasets"] = {**store[key].get("datasets", {}), **sized(key, data)}
     return spec
+
+
+def sized(key, data):
+    """The datasets of one chart, each with a size that differs from the last time this chart was drawn.
+    Streamlit's browser side swaps a chart's data only when the data's "hash" changes, and that hash is made of the
+    number of rows and columns and the size in bytes, not the values. A new year with the same number of rows and
+    digits (the trend charts, the year line) looked unchanged, so those charts stayed on the old year. A marker field
+    in the first row, alternately 0 and 64 characters long, makes every new draw a different size."""
+    flag = f"_wm_flip_{key}"
+    flip = ss[flag] = not ss.get(flag, False)
+    pad = "x" * 64 if flip else ""
+    return {name: ([{**rows[0], "_size": pad}] + rows[1:] if isinstance(rows, list) and rows else rows)
+            for name, rows in data.items()}
 
 
 def alt_finish(chart, height):
@@ -540,9 +572,14 @@ def flow_info(y, tint):
 
 
 def arc_rows(y, top_n, highlight, n):
-    """The `top_n` largest deliveries as curved lines (21 points each, bending north), one row per point."""
+    """The deliveries as curved lines (21 points each, bending north), one row per point: the `top_n` largest, or
+    with a supplier highlighted every delivery of that supplier (lit, drawn last) and the `top_n` largest dimmed."""
     f = year_flows(y)
-    f = f[f["drawable"]].head(top_n)
+    f = f[f["drawable"]]
+    if highlight:
+        f = pd.concat([f[f["supplier"] != highlight].head(top_n), f[f["supplier"] == highlight]])
+    else:
+        f = f.head(top_n)
     vmax = flows["tiv"].max()
     # all curves at once: quadratic Bézier from supplier a to recipient b, control point bent north of the midpoint
     a = PX.loc[f["supplier_iso3"], ["x", "y"]].to_numpy(float)
@@ -562,6 +599,21 @@ def arc_rows(y, top_n, highlight, n):
         rows += [{**common, "t": j, "x": float(x), "y": float(yy)} for j, (x, yy) in enumerate(pts[k])]
     return rows or [{"arc": -1, "Supplier": "Other suppliers", "iso3": "", "n": n, "width": 0.0, "op": 0.0, "Delivery": "",
                      "TIV": "", "t": 0, "x": 0.0, "y": 0.0}]
+
+
+def flows_badge(y, top_n, highlight):
+    """The line under the Arms flows map: what is drawn, and how much of the year's TIV that is."""
+    f = year_flows(y)
+    if f.empty:
+        return f"No deliveries in {y}"
+    if highlight:
+        h = f[f["supplier"] == highlight]
+        if h.empty:
+            return f"{highlight}: no deliveries in {y} · the year's top {top_n} deliveries dimmed"
+        return (f"{highlight}: all {len(h)} deliveries of {y} ({fmt(h['tiv'].sum())} million TIV) · the year's top {top_n} "
+                "deliveries dimmed")
+    drawn = f[f["drawable"]].head(top_n)
+    return f"Top {len(drawn)} of {len(f):,} deliveries shown ({pct(drawn['tiv'].sum(), f['tiv'].sum())} of this year's million TIV)"
 
 
 def flows_map(y, top_n, tint, highlight, selected, n):
@@ -866,7 +918,7 @@ def river_spec(names, colours, unit, share, ph):
     tips = alt.Chart(alt.NamedData("riv_tips"))
     # one invisible column per year: hover shows every series of that year, a click picks the year
     cols = (tips.mark_rect(color=INK, cursor="pointer", clip=True)
-            .encode(x="x0:Q", x2="x1:Q", y=alt.value(0), y2=alt.value(ph),
+            .encode(x="x0:Q", x2="x1:Q", y=alt.value(0), y2=alt.value("height"),
                     opacity=alt.condition(YEAR_HOVER, alt.value(.07), alt.value(0.001)),
                     tooltip=[alt.Tooltip("year:Q", title="Year", format="d")]
                     + [alt.Tooltip(f"s{k}:N", title=n) for k, n in reversed(list(enumerate(names)))])
@@ -887,7 +939,7 @@ def river_spec(names, colours, unit, share, ph):
     hover_year = (tips.transform_filter(hovered)
                   .mark_text(color=INK, fontSize=9.8, fontWeight="bold", font="IBM Plex Mono, ui-monospace, monospace",
                              baseline="bottom", dy=-3, align="center")
-                  .encode(x="year:Q", y=alt.value(ph), text=alt.Text("year:Q", format="d")))
+                  .encode(x="year:Q", y=alt.value("height"), text=alt.Text("year:Q", format="d")))
     # the headline of the year: its text and its alignment (left near 1950, right near 2025) are data, so the spec
     # stays the same from year to year; one text layer per alignment, the data shows one of them
     headlines = [now_mark.transform_filter(f"datum.align == '{a}'")
@@ -907,7 +959,7 @@ RIVER_PH = 129  # plot height of the rivers; the padding above holds the headlin
 
 
 def river(key, series, y, label, share=False):
-    """Stacked river of time, 1950 to 2025, with the year marked. A click sets the year."""
+    """The spec of a stacked river of time, 1950 to 2025, with the year marked (drawn by river_draw)."""
     names, colours, unit = RIVERS[key]
     assert list(series) == names
     long, tips = river_data(series, unit)
@@ -915,8 +967,11 @@ def river(key, series, y, label, share=False):
     marks = pd.DataFrame({"year": [1991, y], "kind": ["ussr", "now"], "label": ["", label], "align": ["", align]})
     data = {"riv_long": long.to_dict("records"), "riv_tips": tips.assign(cur=y).to_dict("records"),
             "riv_names": river_labels(long, share, RIVER_PH).to_dict("records"), "riv_marks": marks.to_dict("records")}
-    chart = steady(("river", key, share), lambda: river_spec(names, colours, unit, share, RIVER_PH), data)
+    return steady(("river", key, share), lambda: river_spec(names, colours, unit, share, RIVER_PH), data)
 
+
+def river_draw(key, chart):
+    """Draw a river prepared by river(); a click on a year jumps there."""
     def clicked():
         pts = ((ss[key].get("selection") or {}).get("year_pick")) or []
         if pts and pts[0].get("year") is not None:
@@ -949,6 +1004,7 @@ def trend_tables():
     named = f[~f["supplier"].map(nd.is_non_state)]
     ts = named.groupby(["year", "supplier"])["tiv"].sum().reset_index().sort_values("tiv").groupby("year").tail(1).set_index("year")
     t["top_sup"] = ts["supplier"].reindex(t.index).fillna("–")
+    t["top_sup_tiv"] = ts["tiv"].reindex(t.index).fillna(0)
     tr = f.groupby(["year", "recipient_iso3"])["tiv"].sum().reset_index().sort_values("tiv").groupby("year").tail(1).set_index("year")
     t["top_rec"] = tr["recipient_iso3"].map(lambda i: NAMES.get(i, i)).reindex(t.index).fillna("–")
     b = nd.buildup_rows().reindex(t.index).fillna(0)
@@ -979,8 +1035,21 @@ def trend_spec(names, colours, mark, y_title, y_format):
                         fontWeight=500, color=INK)
              .encode(x="year:Q", y="value:Q", text="text:N")
              for a in ("left", "right") for pos in ("above", "below")]
-    return alt_finish(alt.layer(body, rule, dots, *texts).properties(padding={"left": 4, "right": 8, "top": 6, "bottom": 2}),
-                      TREND_H)
+    # one invisible column per year: hovering shows the year at the bottom, a click jumps there (as on the river)
+    years = alt.Chart(alt.NamedData("tr_years"))
+    hover = alt.selection_point(name="tr_hover", fields=["year"], on="pointerover", clear="pointerout", empty=False)
+    pick = alt.selection_point(name="tr_pick", fields=["year", "cur"], on="click", empty=False, clear=False)
+    hovered = {"param": "tr_hover", "empty": False}
+    cols = (years.mark_rect(color=INK, cursor="pointer")
+            .encode(x="x0:Q", x2="x1:Q", y=alt.value(0), y2=alt.value("height"),
+                    opacity=alt.condition(hover, alt.value(.07), alt.value(0.001)), tooltip=alt.value(None))
+            .add_params(hover, pick))
+    hover_year = (years.transform_filter(hovered)
+                  .mark_text(color=INK, fontSize=9.1, fontWeight="bold", font="IBM Plex Mono, ui-monospace, monospace",
+                             baseline="bottom", dy=-3)
+                  .encode(x="year:Q", y=alt.value("height"), text=alt.Text("year:Q", format="d")))
+    return alt_finish(alt.layer(body, rule, dots, *texts, cols, hover_year)
+                      .properties(padding={"left": 4, "right": 8, "top": 6, "bottom": 2}), TREND_H)
 
 
 def trend(key, title, series, colours, y, texts, mark="line", y_title=None, y_format="~s"):
@@ -991,40 +1060,70 @@ def trend(key, title, series, colours, y, texts, mark="line", y_title=None, y_fo
     vals = [float(series[n].get(y, 0)) for n in names]
     now = [{"year": y, "series": n, "value": v, "text": texts[k], "align": align, "k": k,
             "pos": "above" if v >= max(vals) else "below"} for k, (n, v) in enumerate(zip(names, vals))]
+    years = [{"year": t, "x0": t - .5, "x1": t + .5, "cur": y} for t in range(Y0, Y1 + 1)]
     spec = steady(("trend", key), lambda: trend_spec(names, colours, mark, y_title, y_format),
-                  {"tr_rows": rows, "tr_now": now})
+                  {"tr_rows": rows, "tr_now": now, "tr_years": years})
+    return key, title, spec
+
+
+def trend_draw(key, title, spec):
+    """Draw a trend chart prepared by trend(); a click on a year jumps there."""
+    def clicked():
+        pts = ((ss[key].get("selection") or {}).get("tr_pick")) or []
+        if pts and pts[0].get("year") is not None:
+            set_year(round(pts[0]["year"]))
+
     st.markdown(f"**{title}**")
-    st.vega_lite_chart(spec, key=key, width="stretch", alt=f"{title}, 1950 to 2025, with the chosen year marked")
+    st.vega_lite_chart(spec, key=key, on_select=clicked, selection_mode="tr_pick", width="stretch",
+                       alt=f"{title}, 1950 to 2025, with the chosen year marked. Click a year to show it.")
 
 
 def trends(y):
-    """The two trend charts of the mode, side by side."""
+    """The trend charts of the mode, prepared (not drawn): a list of (key, title, spec), drawn side by side."""
     t = trend_tables()
     r = t.loc[y]
-    a, b = st.columns(2, gap="large")
     if mode == "Arms flows":
-        with a:
-            trend("tr_delivered", "Major arms delivered, million TIV", {"Delivered": t["delivered"]}, [ACC_BAR], y,
-                  [f"{fmt(r['delivered'])} · top supplier {r['top_sup']}"], mark="bar")
-        with b:
-            trend("tr_transfers", "Transfers (supplier to recipient)", {"Transfers": t["transfers"]}, [INK2], y,
-                  [f"{int(r['transfers'])} · top recipient {r['top_rec']}"])
-    elif mode == "Arms build-up":
-        with a:
-            trend("tr_split", "Where the arms of 10 years went, % of million TIV",
-                  {"To democracies": t["to_dem"], "To autocracies": t["to_aut"]}, [REG_COLS[2], REG_COLS[1]], y,
-                  [f"{r['to_dem']:.0f}% to democracies", f"{r['to_aut']:.0f}% to autocracies"], y_format="d")
-        with b:
-            trend("tr_receivers", "Countries that received major arms in 10 years", {"Countries": t["receivers"]}, [INK2], y,
-                  [f"{int(r['receivers'])} countries"])
-    else:
-        with a:
-            trend("tr_regimes", "Democracies and autocracies, number of countries",
+        return [trend("tr_delivered", "Major arms delivered, million TIV", {"Delivered": t["delivered"]}, [ACC_BAR], y,
+                      [f"{fmt(r['delivered'])} · top supplier {r['top_sup']}"], mark="bar"),
+                trend("tr_transfers", "Transfers (supplier to recipient)", {"Transfers": t["transfers"]}, [INK2], y,
+                      [f"{int(r['transfers'])} · top recipient {r['top_rec']}"])]
+    if mode == "Arms build-up":
+        return [trend("tr_split", "Where the arms of 10 years went, % of million TIV",
+                      {"To democracies": t["to_dem"], "To autocracies": t["to_aut"]}, [REG_COLS[2], REG_COLS[1]], y,
+                      [f"{r['to_dem']:.0f}% to democracies", f"{r['to_aut']:.0f}% to autocracies"], y_format="d"),
+                trend("tr_receivers", "Countries that received major arms in 10 years", {"Countries": t["receivers"]},
+                      [INK2], y, [f"{int(r['receivers'])} countries"])]
+    ex = exporters()
+    top = ex.loc[y].idxmax() if ex.loc[y].sum() else None  # the highest line carries the label
+    return [trend("tr_regimes", "Democracies and autocracies, number of countries",
                   {"Democracies": t["dem"], "Autocracies": t["aut"]}, [REG_COLS[2], REG_COLS[1]], y,
-                  [f"{int(r['dem'])} democracies", f"{int(r['aut'])} autocracies"])
-        with b:
+                  [f"{int(r['dem'])} democracies", f"{int(r['aut'])} autocracies"]),
             trend("tr_imported", "Major arms imported, million TIV", {"Imported": t["imported"]}, [ACC_BAR], y,
-                  [f"{fmt(r['imported'])} · largest importer {r['top_imp']}"], mark="bar")
+                  [f"{fmt(r['imported'])} · largest importer {r['top_imp']}"], mark="bar"),
+            trend("tr_exported", "Major arms exported, million TIV", {k: ex[k] for k in EXPORTERS}, EXPORTER_COLS, y,
+                  # one label, at the highest line: the largest single exporter of the year ("All other suppliers" is
+                  # many countries together, so it is never named as the largest exporter)
+                  [f"largest exporter: {r['top_sup']} ({fmt(r['top_sup_tiv'])})" if k == top else "" for k in EXPORTERS])]
+
+
+# the exporter chart: the two largest suppliers of the whole period and all others (Soviet Union and Russia together)
+EXPORTERS = ["United States", "Soviet Union / Russia", "All other suppliers"]
+
+
+@st.cache_data
+def exporters():
+    f = flows[flows["tiv"] > 0]
+    who = np.where(f["supplier"] == "United States", EXPORTERS[0],
+                   np.where(f["supplier"].isin(["Soviet Union", "Russia"]), EXPORTERS[1], EXPORTERS[2]))
+    return (f.assign(who=who).pivot_table(index="year", columns="who", values="tiv", aggfunc="sum")
+            .reindex(index=range(Y0, Y1 + 1), columns=EXPORTERS).fillna(0))
+
+
+def trends_draw(prepared):
+    """Draw the prepared trend charts side by side."""
+    for col, args in zip(st.columns(len(prepared), gap="large"), prepared):
+        with col:
+            trend_draw(*args)
 
 
 def side_header(title, note):
@@ -1130,6 +1229,64 @@ def map_card():
     y = ss["year"]
     g = panel[panel["year"] == y]
 
+    # Everything this year needs is prepared first (map, side panel, chord, river and trend charts) and only then
+    # drawn, one element right after the other: the charts get their new year within a few milliseconds of each
+    # other, instead of one by one while the data of the next one is still being worked out.
+    pin = ss.get("wm_pin") or ""
+    pin_iso = pin[2:] if pin.startswith("r:") else nd.SUPPLIER_ISO.get(pin[2:]) if pin.startswith("s:") else None
+    n = f"{ss.get('_wm_card_n', 0)}|{pin}"
+    if mode == "Regimes":
+        chart = regimes_map(y, show_conflict, card_iso, n)
+        badge = (f"Striped: active armed conflict in {y} (denser stripes: war) · dark grey: no data" if show_conflict
+                 else f"Dark grey: no V-Dem data for {y}")
+    elif mode == "Arms flows":
+        chart = flows_map(y, top_n, tint, highlight, pin_iso, n)
+        badge = flows_badge(y, top_n, highlight)
+    else:
+        chart = buildup_map(y, card_iso, n)
+        badge = f"Bubble area: major arms received {y - 9}–{y} (same scale for all years)"
+    side = None
+    if card_iso is None and not BIG:
+        side = supplier_top(y) if mode == "Arms flows" else regime_bars(y) if mode == "Regimes" else buildup_top(y, n)
+    if not BIG:
+        if mode == "Arms flows":
+            chord_data.ring(int(y))
+            chord_data.cards(int(y), ss.get("wm_pin"))
+        if mode == "Regimes":
+            rc = regime_counts()
+            row = rc.loc[y]
+            riv = river("riv_reg", {REG_LABELS[i]: rc.get(i, pd.Series(0, index=rc.index)) for i in range(4)}, y,
+                        f"{y} · {int(row.get(2, 0) + row.get(3, 0))} of {int(row.sum())} democracies · "
+                        f"{int(g['conflict_active'].sum())} in armed conflict, "
+                        f"{int((g['max_intensity'] == 2).sum())} at war")
+            riv_key = "riv_reg"
+        elif mode == "Arms flows":
+            sup = supplier_river()
+            riv = river("riv_sup", {("Other suppliers" if k == "Other" else k): sup.get(k, pd.Series(0, index=sup.index))
+                                    for k in SUP_ORDER}, y, f"{y} · {fmt(sup.loc[y].sum())} million TIV", share=share)
+            riv_key = "riv_sup"
+        else:
+            b = nd.buildup_rows()
+            riv = river("riv_bld", {**{REG_LABELS[i]: b[i] for i in range(4)}, "No regime data": b[4]}, y,
+                        f"{y} · {fmt(b.loc[y].sum())} million TIV received {y - 9}–{y}")
+            riv_key = "riv_bld"
+        prepared = trends(y)
+
+    def draw_year_bar():
+        # the year bar, pinned to the bottom of the screen (st.bottom): Play, speed and the year; the year line follows Play
+        with year_bar:
+            with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+                st.button("Pause" if ss["playing"] else "Play", icon=":material/pause:" if ss["playing"] else ":material/play_arrow:",
+                          type="primary", on_click=toggle_play, key="wm_play")
+                st.segmented_control("Speed", list(SPEEDS), key="wm_speed", required=True, on_change=full_rerun,
+                                     label_visibility="collapsed", help="Play speed")
+                # as the HTML year bar: "Year", the year line (hover shows a year, a click jumps there), the year in
+                # large digits, then empty space where the period buttons were
+                st.caption("Year", width="content")
+                year_line("wm_year_line", y, p0, p1, set_year)
+                st.markdown(f"### {y}", width="content")
+                st.space(PERIOD_SPACE)  # where the period buttons were: left empty, so the year line keeps its width
+
     with st.container(border=True):
         title, modes = st.columns([1, 1], vertical_alignment="center")
         title.subheader(f"{TITLES[mode]} in {y}", anchor=False)
@@ -1140,24 +1297,8 @@ def map_card():
                       ":material/open_in_full:", key="wm_big_btn", on_click=toggle_big,
                       help=None if BIG else "Fill the window with the map, with the year bar still at the bottom. Scroll "
                                             "to zoom, drag to move, double-click to see the whole world again.")
-        # the year bar, pinned to the bottom of the screen (st.bottom): Play, speed, year and period; the year line follows Play
-        with year_bar:
-            with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
-                st.button("Pause" if ss["playing"] else "Play", icon=":material/pause:" if ss["playing"] else ":material/play_arrow:",
-                          type="primary", on_click=toggle_play, key="wm_play")
-                st.segmented_control("Speed", list(SPEEDS), key="wm_speed", required=True, on_change=full_rerun,
-                                     label_visibility="collapsed", help="Play speed")
-                # as the HTML year bar: "Year", the year line (hover shows a year, a click jumps there), the year in
-                # large digits, then "Period" and its buttons
-                st.caption("Year", width="content")
-                year_line("wm_year_line", y, p0, p1, set_year)
-                st.markdown(f"### {y}", width="content")
-                st.space(PERIOD_SPACE)  # where the period buttons were: left empty, so the year line keeps its width
 
-        pin = ss.get("wm_pin") or ""
-        pin_iso = pin[2:] if pin.startswith("r:") else nd.SUPPLIER_ISO.get(pin[2:]) if pin.startswith("s:") else None
         # one map for the three modes: same chart, size, projection and legend box; the badge below always takes one line
-        n = f"{ss.get('_wm_card_n', 0)}|{pin}"
         # map | side panel, the same split in every mode so the map keeps one size (Regimes: regime bars; Arms flows:
         # the 10 largest suppliers; Arms build-up: the 10 largest build-ups). Arms flows then has the chord ring in a
         # row of its own, and every mode ends with the river of time at full width. The map's height follows its
@@ -1168,22 +1309,11 @@ def map_card():
         else:
             left, right = st.columns([3.2, 1], gap="medium", vertical_alignment="center")
         with left:
-            if mode == "Regimes":
-                chart = regimes_map(y, show_conflict, card_iso, n)
-                badge = (f"Striped: active armed conflict in {y} (denser stripes: war) · dark grey: no data" if show_conflict
-                         else f"Dark grey: no V-Dem data for {y}")
-            elif mode == "Arms flows":
-                chart = flows_map(y, top_n, tint, highlight, pin_iso, n)
-                f = year_flows(y)
-                drawn = f[f["drawable"]].head(top_n)
-                badge = ("No deliveries in " + str(y) if f.empty else
-                         f"Top {len(drawn)} of {len(f):,} deliveries shown ({pct(drawn['tiv'].sum(), f['tiv'].sum())} of this year's million TIV)")
-            else:
-                chart = buildup_map(y, card_iso, n)
-                badge = f"Bubble area: major arms received {y - 9}–{y} (same scale for all years)"
             st.vega_lite_chart(chart, key=MAP_KEY[mode], on_select=map_clicked, selection_mode=MAP_SELECTIONS[mode],
                             width="stretch", alt=f"World map: {TITLES[mode].lower()} in the chosen year. Click a country for its card.")
             st.badge(badge, color="gray")
+            # the year bar (pinned to the bottom of the screen) right after the map, so both get the new year together
+            draw_year_bar()
         if BIG:  # full size: only the map (and the card beside it)
             if right is not None:
                 with right:
@@ -1205,18 +1335,17 @@ def map_card():
                     country_card(card_iso, y)
                 elif mode == "Arms flows":
                     side_header(f"Largest suppliers in {y}", "Million TIV delivered in the year")
-                    top_sup = supplier_top(y)
-                    if top_sup is None:
+                    if side is None:
                         st.info(f"No deliveries in {y}.", icon=":material/info:")
                     else:
-                        st.vega_lite_chart(top_sup, key="sup_top_chart", width="stretch",
+                        st.vega_lite_chart(side, key="sup_top_chart", width="stretch",
                                         alt="The 10 largest arms suppliers in the chosen year")
                 elif mode == "Regimes":
                     rc = regime_counts().loc[y]
                     side_header(f"Regimes in {y}", f"Number of countries ({int(rc.sum())} with data) · "
                                 f"{int(g['conflict_active'].sum())} in armed conflict, "
                                 f"{int((g['max_intensity'] == 2).sum())} of them at war")
-                    st.vega_lite_chart(regime_bars(y), key="reg_bars", width="stretch",
+                    st.vega_lite_chart(side, key="reg_bars", width="stretch",
                                     alt="Bars of the number of countries per regime type in the year")
                 else:
                     side_header(f"Largest build-ups, {y - 9}–{y}", "Million TIV received in 10 years")
@@ -1226,30 +1355,14 @@ def map_card():
                     if top.empty:
                         st.info(f"No major arms received in {y - 9}–{y}.", icon=":material/info:")
                     else:
-                        st.vega_lite_chart(buildup_top(y, n), key="bld_top_chart", on_select=buildup_row_clicked,
+                        st.vega_lite_chart(side, key="bld_top_chart", on_select=buildup_row_clicked,
                                         selection_mode="bld_row", width="stretch",
                                         alt="The 10 countries that received the most major arms in the 10 years up to the chosen year")
 
-        # river of time: click a year to jump there
+        # river of time and the trend charts, prepared above: click a year to jump there
         with riv_col:
-            if mode == "Regimes":
-                rc = regime_counts()
-                row = rc.loc[y]
-                river("riv_reg", {REG_LABELS[i]: rc.get(i, pd.Series(0, index=rc.index)) for i in range(4)}, y,
-                      f"{y} · {int(row.get(2, 0) + row.get(3, 0))} of {int(row.sum())} democracies · "
-                      f"{int(g['conflict_active'].sum())} in armed conflict, "
-                      f"{int((g['max_intensity'] == 2).sum())} at war")
-            elif mode == "Arms flows":
-                sup = supplier_river()
-                river("riv_sup", {("Other suppliers" if k == "Other" else k): sup.get(k, pd.Series(0, index=sup.index)) for k in SUP_ORDER},
-                      y, f"{y} · {fmt(sup.loc[y].sum())} million TIV", share=share)
-            else:
-                b = nd.buildup_rows()
-                river("riv_bld", {**{REG_LABELS[i]: b[i] for i in range(4)}, "No regime data": b[4]}, y,
-                      f"{y} · {fmt(b.loc[y].sum())} million TIV received {y - 9}–{y}")
-
-        # the numbers of the year, as two charts over time
-        trends(y)
+            river_draw(riv_key, riv)
+        trends_draw(prepared)
 
         st.caption(NOTES[mode])
         num = st.expander("Show the numbers", on_change="rerun", key="wm_numbers")

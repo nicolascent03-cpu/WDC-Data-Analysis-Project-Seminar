@@ -29,6 +29,22 @@ the Streamlit app.
 - **Full size button on the World map:** the map fills the window, zoom is on, and the year bar stays at the bottom. Streamlit's own fullscreen view covers the year bar and cannot be changed without CSS.
 - **Menu order:** Start, World map, Countries & compare, Findings, About the data. The Start page buttons follow the same order.
 
+**Charts in step, clickable years, exporters, any supplier:**
+- **The river no longer changes size on a click.**
+  - Its invisible year columns were exactly as tall as the whole chart. Streamlit's "fit" sizing then shrank the plot so they fitted, and on every redraw they stuck out again, so the plot got smaller with every click.
+  - The columns and the hovered year now take the plot's own height, and the plot keeps its size.
+- **Every year chart follows Play.**
+  - Streamlit's browser side swaps a chart's data only when the data's "hash" changes, and that hash is the shape and byte size of the data, not its values. A new year with the same number of digits looked unchanged, so the trend charts and the year line stayed on an old year while the map moved on.
+  - Each data swap now carries a small marker of alternating length, so every new year is applied.
+- **All charts change year together:** the World map's charts are prepared first and then drawn one right after the other, with the year bar right after the map. All charts now change within about 30–100 ms of each other on each step.
+- **Trend charts are clickable:** hovering shows the year, and a click jumps there, as on the river.
+- **Exporter chart in Regimes:** major arms exported by the United States, by the Soviet Union and Russia together, and by all other suppliers, labelled with the year's largest single exporter.
+- **Highlight any supplier:**
+  - The box starts with "All suppliers" and lists every supplier of 1950 to 2025 (type to search, e.g. Switzerland).
+  - Picking one draws all of its deliveries in the year, lit, with the year's largest deliveries dimmed behind them; the badge says how many and how much.
+
+**Why:** "so this chart changes sizing when clicking on it to jump to a year, fix that also make all chartts like the regime and the importer chart clickable so it jumps to a year one chlicks on, also add an exporter chart. and all charts ticks dont happen consistently at the same time" and "why does highlight supplier doesnt give option to show any country? make it so theres the show all first of all, and if i type switzerland eg it changes to the all map and then turns on only switzerland".
+
 **Clearer pages, more charts:**
 - **World map:**
   - The row of yearly numbers under the river became two small charts over 1950 to 2025 per mode, with the year marked and its values written at the mark:

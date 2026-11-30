@@ -11,6 +11,26 @@ the Streamlit app.
 
 ---
 
+## 2026-11-30 · Year line, full-size map, menu order, review fixes
+
+**Review fixes (from a review of the slides, app and repo):**
+- **Findings:**
+  - The title in section 3 that looked cut off is complete.
+  - The C3 interval is −0.062 to +0.053 everywhere (read from the results file).
+  - One sentence explains why the regressions use 11,553 of the panel's 12,645 country-years.
+  - A line with the year-7 values was added and then removed again, once the slides switched to the website's numbers.
+- **Repo:**
+  - `requirements.txt` lists altair, pydeck and numpy.
+  - The clean-clone test passes: all notebooks and the app.
+
+**Year bar and World map:**
+- **Year line instead of the year slider** (World map and Countries & compare), drawn like the slider: hovering shows the year under the pointer, a click jumps to it, and decades are labelled below.
+- **Period buttons removed** (1950–2025, Cold War, Since 1992). Their space stays empty, so the year line keeps its width.
+- **Full size button on the World map:** the map fills the window, zoom is on, and the year bar stays at the bottom. Streamlit's own fullscreen view covers the year bar and cannot be changed without CSS.
+- **Menu order:** Start, World map, Countries & compare, Findings, About the data. The Start page buttons follow the same order.
+
+**Why:** "the timeline play bar should also be always at the bottom in full sized map view", "make compare below world map and findings under compare for a better structure", "there still no year show hover when hovering over the play bar red year line to help make the user jump to a specific year" and "remove the period pre defined buttons but dont stretch the play bar further just leave that space blank".
+
 ## 2026-11-29 · Zoom inside the World map, in fullscreen
 
 **What changed:**

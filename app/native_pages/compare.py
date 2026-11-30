@@ -5,7 +5,7 @@ scatter with 10-year trails, democracy, conflict and arms on one shared year axi
 the democracy index, armed conflicts by name, imports by supplier (every supplier SIPRI names), how
 democratic the suppliers were, the arms flows to and from these countries and the year-by-year
 numbers. The countries are chosen in the sidebar; the year bar (Play, speed, year, period) is pinned to the bottom of
-the screen from inside the page fragment, so Play and the slider only rerun the page body.
+the screen from inside the page fragment, so Play and the year line only rerun the page body.
 
 As in the HTML version, every panel spans the whole width, in the HTML's order, and every timeline has the same label
 column on the left (AX_L) and right (AX_R), so the year axes and the orange year line run straight down the page.
@@ -24,13 +24,14 @@ import pydeck as pdk
 import streamlit as st
 
 import native_data as nd
+from native_yearbar import year_line
 
 Y0, Y1 = 1950, 2025
 INK, INK2, MUTED, LINE = "#f0efec", "#c3c2b7", "#959086", "#2c2c2a"
 BG = "#111110"  # page background, for the casing under scatter paths
 FONT = "IBM Plex Sans"
 SPEEDS = {"0.5×": 2.4, "1×": 1.2, "2×": 0.6}  # seconds per year
-PERIODS = {"1950–2025": (1950, 2025), "Cold War": (1950, 1991), "Since 1992": (1992, 2025)}
+PERIOD_SPACE = 255  # px left empty in the year bar where the period buttons (1950–2025, Cold War, Since 1992) were
 CONFLICT = {2: "War", 1: "Minor conflict", 0: "No armed conflict"}
 CONFLICT_COLOURS = {"War": "#ece8e0", "Minor conflict": "#6a655d"}  # as in the HTML version (dark theme)
 UCDP_TYPE = {1: "Extrasystemic", 2: "Interstate", 3: "Intrastate", 4: "Internationalised intrastate"}
@@ -56,7 +57,6 @@ GROUPS = {"All countries": ALL_ISO, **nd.country_groups()}
 ss = st.session_state
 ss.setdefault("year", 2000)
 ss.setdefault("playing", False)
-ss.setdefault("cc_period", "1950–2025")
 ss.setdefault("cc_speed", "1×")
 # The country list is bound to the URL, which holds the country names (?countries=Ethiopia&countries=Eritrea).
 # The URL wins when it names countries.
@@ -82,17 +82,20 @@ if _picked:
 
 
 def period_bounds():
-    return PERIODS.get(ss.get("cc_period") or "1950–2025", (Y0, Y1))
+    return Y0, Y1  # always the whole range (the period buttons are gone)
 
 
 def clamp_year():
     p0, p1 = period_bounds()
     ss["year"] = min(max(ss["year"], p0), p1)
-    ss["cc_year_slider"] = ss["year"]
 
 
-def slider_moved():
-    ss["year"] = ss["cc_year_slider"]
+def year_picked(year):
+    """A click on the year line: show that year (and stop playing, as a click on a chart does)."""
+    ss["year"] = year
+    if ss["playing"]:
+        ss["playing"] = False
+        ss["cc_full_rerun"] = True  # stops the Play timer, which only a full run changes
 
 
 def toggle_play():
@@ -100,7 +103,6 @@ def toggle_play():
     ss["playing"] = not ss["playing"]
     if ss["playing"] and ss["year"] >= p1:
         ss["year"] = p0
-    ss["cc_year_slider"] = ss["year"]
     ss["cc_full_rerun"] = True  # the Play timer of the page fragment is set on a full run
 
 
@@ -140,7 +142,6 @@ def scatter_clicked():
     year, iso = pts[0]["year"], pts[0].get("iso3")
     p0, p1 = period_bounds()
     ss["year"] = min(max(int(year), p0), p1)
-    ss["cc_year_slider"] = ss["year"]
     if ss["playing"]:
         ss["playing"] = False
         ss["cc_full_rerun"] = True  # stops the Play timer, which only a full run changes
@@ -148,7 +149,7 @@ def scatter_clicked():
         ss["cc_follow"] = list(ss.get("cc_follow") or []) + [iso]
 
 
-# keep the slider on the page-wide year (it may have moved on another page) and inside the period
+# keep the year line on the page-wide year (it may have moved on another page) and inside the period
 clamp_year()
 
 # ------------------------------------------------------------------ sidebar
@@ -1110,7 +1111,6 @@ def body():
     if ss["playing"]:
         if ss["year"] >= b:
             ss["playing"] = False
-            ss["cc_year_slider"] = ss["year"]
             st.rerun(scope="app")
         ss["year"] += 1
     y = ss["year"]
@@ -1125,20 +1125,18 @@ def body():
                if single else f"{len(sel)} countries side by side, {a}–{b}: " + ", ".join(names[:8]) + (f" and {len(sel) - 8} more." if len(sel) > 8 else "."))
 
     # the year bar, pinned to the bottom of the screen (st.bottom) so it stays in reach while scrolling: Play, speed,
-    # year and period (the slider follows Play). The fragment writes there on every run, the full one included.
+    # year and period (the year line follows Play). The fragment writes there on every run, the full one included.
     with st.bottom, st.container(horizontal=True, vertical_alignment="center", gap="medium"):
         st.button("Pause" if ss["playing"] else "Play", icon=":material/pause:" if ss["playing"] else ":material/play_arrow:",
                   type="primary", on_click=toggle_play, key="cc_play", help="Play through the years of the period.")
         st.segmented_control("Speed", list(SPEEDS), key="cc_speed", required=True, on_change=full_rerun,
                              label_visibility="collapsed", help="Play speed")
-        ss["cc_year_slider"] = y
-        # as the HTML year bar: "Year", the slider, the year in large mono digits, then "Period" and its buttons
+        # as the HTML year bar: "Year", the year line (hover shows a year, a click jumps there), the year in large
+        # mono digits, then "Period" and its buttons
         st.caption("Year", width="content")
-        st.slider("Year", a, b, key="cc_year_slider", on_change=slider_moved, label_visibility="collapsed", width="stretch")
+        year_line("cc_year_line", y, a, b, year_picked)
         st.markdown(f"### {y}", width="content")
-        st.caption("Period", width="content")
-        st.segmented_control("Period", list(PERIODS), key="cc_period", required=True, on_change=clamp_year,
-                             label_visibility="collapsed", help="Limits the year slider and Play to this period.")
+        st.space(PERIOD_SPACE)  # where the period buttons were: left empty, so the year line keeps its width
 
     # loading bar for big selections (not while playing, where it would flicker every year)
     # (always in its own st.empty slot: an element that comes and goes would shift every chart below it, and

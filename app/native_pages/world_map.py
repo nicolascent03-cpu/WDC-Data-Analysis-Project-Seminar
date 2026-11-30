@@ -5,7 +5,7 @@ Earth shapes in the pixel space of app/site/mapdata.json, same size, colours and
 is drawn on it (striped conflicts, delivery lines, bubbles). The year changes only named datasets, so Vega redraws the
 map in place and Play does not flicker. The chord ring of Arms flows is the custom component of
 app/native_components/chord. Play advances the year for the whole map card (map, side panel, river and numbers
-together) by re-running one fragment; its year bar (Play, speed, year slider, period) is pinned to the bottom of the
+together) by re-running one fragment; its year bar (Play, speed, year line, period) is pinned to the bottom of the
 screen with st.bottom. The main finding and the data sources below are outside the fragment.
 """
 
@@ -19,6 +19,7 @@ import streamlit as st
 
 import native_data as nd
 import native_results as nr
+from native_yearbar import year_line
 from native_components.chord import chord_ring
 from native_components.chord import data as chord_data
 
@@ -28,7 +29,7 @@ INK, INK2, MUTED, LINE, NODATA = "#f0efec", "#c3c2b7", "#959086", "#2c2c2a", "#2
 FONT = "IBM Plex Sans"
 MODES = ["Regimes", "Arms flows", "Arms build-up"]
 TITLES = {"Regimes": "Regimes and conflicts", "Arms flows": "Arms deliveries", "Arms build-up": "Arms build-up"}
-PERIODS = {"1950–2025": (1950, 2025), "Cold War": (1950, 1991), "Since 1992": (1992, 2025)}
+PERIOD_SPACE = 255  # px left empty in the year bar where the period buttons (1950–2025, Cold War, Since 1992) were
 SPEEDS = {"0.5×": 0.5, "1×": 1.0, "2×": 2.0}
 PACE = {"Regimes": 0.6, "Arms flows": 1.5, "Arms build-up": 1.0}  # seconds per year at 1×, calmer for the busier maps
 MAP_H = 300           # nominal map height (bubble sizes, side panel); the drawn map follows its width (MAP_HEIGHT)
@@ -61,21 +62,15 @@ def pct(v, t):
 ss = st.session_state
 ss.setdefault("year", 2000)
 ss.setdefault("playing", False)
-ss.setdefault("wm_period", "1950–2025")
 
 
 def period():
-    return PERIODS.get(ss.get("wm_period") or "1950–2025", (Y0, Y1))
+    return Y0, Y1  # always the whole range (the period buttons are gone)
 
 
 def clamp_year():
     p0, p1 = period()
     ss["year"] = min(max(ss["year"], p0), p1)
-    ss["wm_year_slider"] = ss["year"]
-
-
-def slider_moved():
-    ss["year"] = ss["wm_year_slider"]
 
 
 def toggle_play():
@@ -86,16 +81,20 @@ def toggle_play():
     ss["_wm_full"] = True  # the fragment's timer is set on a full run
 
 
+def toggle_big():
+    ss["wm_big"] = not ss.get("wm_big")
+    ss["_wm_full"] = True  # the page around the map card changes too
+
+
 def full_rerun():
     """Mode and speed change the sidebar or the Play timer, which live outside the map-card fragment."""
     ss["_wm_full"] = True
 
 
 def set_year(y):
-    """A click on a river: jump to that year (and stop playing); the sidebar is redrawn by a full rerun."""
+    """A click on a river or the year line: jump to that year (and stop playing); the sidebar is redrawn by a full rerun."""
     p0, p1 = period()
     ss["year"] = min(max(int(y), p0), p1)
-    ss["wm_year_slider"] = ss["year"]
     ss["playing"] = False
     ss["_wm_full"] = True
 
@@ -123,6 +122,9 @@ ss.setdefault("wm_speed", "1×")
 if not ss["playing"]:
     clamp_year()
 mode = ss["wm_mode"] if ss.get("wm_mode") in MODES else "Regimes"
+# full size: the map fills the window (zoom on), side panels and the sections below are left out, and the year bar
+# stays at the bottom. Streamlit's own fullscreen view covers the year bar, so this is the way to play a big map.
+BIG = bool(ss.get("wm_big"))
 speed = ss["wm_speed"] if ss.get("wm_speed") in SPEEDS else "1×"
 
 # ------------------------------------------------------------------ sidebar: options of the mode, then the country card
@@ -313,13 +315,17 @@ def hatch_features():
 _r = W_PX / H_PX
 FULLSCREEN = (f"(containerSize()[1] > {MAP_MAX_H + 30} || "
               f"containerSize()[1] * {_r:.4f} - {30 * _r:.0f} > containerSize()[0])")
+BIG_GAP = 230  # px of the window that are not map in the full-size view
 FS_EVENT = (f"peek(containerSize()) > {MAP_MAX_H + 30} || "
             f"peek(containerSize()) * {_r:.4f} - {30 * _r:.0f} > peek(reverse(containerSize()))")
 
 
 def zoomable(spec):
-    x = f"((isValid(wm_zoom_x) && {FULLSCREEN}) ? wm_zoom_x : [0, {W_PX:g}])"
-    y = f"((isValid(wm_zoom_y) && {FULLSCREEN}) ? wm_zoom_y : [0, {H_PX:g}])"
+    # in the app's full-size view zoom is always on and the map is as tall as the window minus the card head, the
+    # badge and the year bar (+ 0 * width: so the height is worked out again when the window is resized)
+    fs, fs_event = ("true", "true") if BIG else (FULLSCREEN, FS_EVENT)
+    x = f"((isValid(wm_zoom_x) && {fs}) ? wm_zoom_x : [0, {W_PX:g}])"
+    y = f"((isValid(wm_zoom_y) && {fs}) ? wm_zoom_y : [0, {H_PX:g}])"
     k = f"min(width / ({x}[1] - {x}[0]), height / ({y}[1] - {y}[0]))"
     projection = {"type": "identity", "scale": {"expr": k},
                   "translate": {"expr": f"[(width - ({x}[1] - {x}[0]) * {k}) / 2 - {x}[0] * {k}, "
@@ -333,12 +339,13 @@ def zoomable(spec):
                           "y": {"field": "y", "type": "quantitative", "axis": None,
                                 "scale": {"domain": [0, H_PX], "nice": False, "zero": False, "reverse": True}}},
              "params": [{"name": "wm_zoom", "bind": "scales",
-                         "select": {"type": "interval", "zoom": f"wheel![{FS_EVENT}]",
-                                    "translate": f"[pointerdown[{FS_EVENT}], window:pointerup] > window:pointermove!"}}]}
+                         "select": {"type": "interval", "zoom": f"wheel![{fs_event}]",
+                                    "translate": f"[pointerdown[{fs_event}], window:pointerup] > window:pointermove!"}}]}
     spec["layer"].insert(0, frame)
     # height: from the width on the page (capped), the whole container in fullscreen
     spec.setdefault("params", []).append(
-        {"name": "height", "update": f"{FULLSCREEN} ? containerSize()[1] - 40 : min(width * {H_PX / W_PX:.4f}, {MAP_MAX_H})"})
+        {"name": "height", "update": f"max(320, windowSize()[1] - {BIG_GAP}) + 0 * width" if BIG else
+         f"{FULLSCREEN} ? containerSize()[1] - 40 : min(width * {H_PX / W_PX:.4f}, {MAP_MAX_H})"})
     return spec
 
 
@@ -401,7 +408,7 @@ def world_map(key, info, selected, n, colour, tooltip, legend_symbol="square", o
     see steady(); each year only brings its rows."""
     land_rows, dot_rows = map_rows(info, selected, n)
     data = {"wm_land": land_rows, "wm_dots": dot_rows, **(datasets or {})}
-    return steady(("map", key), lambda: map_spec(colour, tooltip, legend_symbol, over, list(data), hovers), data)
+    return steady(("map", key, BIG), lambda: map_spec(colour, tooltip, legend_symbol, over, list(data), hovers), data)
 
 
 def map_spec(colour, tooltip, legend_symbol, over, names, hovers):
@@ -1022,7 +1029,6 @@ def map_card():
     if ss["playing"]:
         if ss["year"] >= p1:
             ss["playing"] = False
-            ss["wm_year_slider"] = ss["year"]
             st.rerun(scope="app")
         ss["year"] += 1
     y = ss["year"]
@@ -1034,22 +1040,23 @@ def map_card():
         with modes.container(horizontal=True, horizontal_alignment="right"):
             st.segmented_control("Map shows", MODES, key="wm_mode", required=True, on_change=full_rerun,
                                  label_visibility="collapsed")
-        # the year bar, pinned to the bottom of the screen (st.bottom): Play, speed, year and period; the slider follows Play
+            st.button("Exit full size" if BIG else "Full size", icon=":material/close_fullscreen:" if BIG else
+                      ":material/open_in_full:", key="wm_big_btn", on_click=toggle_big,
+                      help=None if BIG else "Fill the window with the map, with the year bar still at the bottom. Scroll "
+                                            "to zoom, drag to move, double-click to see the whole world again.")
+        # the year bar, pinned to the bottom of the screen (st.bottom): Play, speed, year and period; the year line follows Play
         with year_bar:
             with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
                 st.button("Pause" if ss["playing"] else "Play", icon=":material/pause:" if ss["playing"] else ":material/play_arrow:",
                           type="primary", on_click=toggle_play, key="wm_play")
                 st.segmented_control("Speed", list(SPEEDS), key="wm_speed", required=True, on_change=full_rerun,
                                      label_visibility="collapsed", help="Play speed")
-                ss["wm_year_slider"] = y
-                # as the HTML year bar: "Year", the slider, the year in large digits, then "Period" and its buttons
+                # as the HTML year bar: "Year", the year line (hover shows a year, a click jumps there), the year in
+                # large digits, then "Period" and its buttons
                 st.caption("Year", width="content")
-                st.slider("Year", p0, p1, key="wm_year_slider", on_change=slider_moved, label_visibility="collapsed",
-                          width="stretch")
+                year_line("wm_year_line", y, p0, p1, set_year)
                 st.markdown(f"### {y}", width="content")
-                st.caption("Period", width="content")
-                st.segmented_control("Period", list(PERIODS), key="wm_period", required=True, on_change=clamp_year,
-                                     label_visibility="collapsed", help="Limits the year slider and Play to this period.")
+                st.space(PERIOD_SPACE)  # where the period buttons were: left empty, so the year line keeps its width
 
         pin = ss.get("wm_pin") or ""
         pin_iso = pin[2:] if pin.startswith("r:") else nd.SUPPLIER_ISO.get(pin[2:]) if pin.startswith("s:") else None
@@ -1059,7 +1066,11 @@ def map_card():
         # the 10 largest suppliers; Arms build-up: the 10 largest build-ups). Arms flows then has the chord ring in a
         # row of its own, and every mode ends with the river of time at full width. The map's height follows its
         # width, so it grows with the screen.
-        left, right = st.columns([3.2, 1], gap="medium", vertical_alignment="center")
+        # full size: the map alone (a country card, when one is open, stays beside it)
+        if BIG and card_iso is None:
+            left, right = st.container(), None
+        else:
+            left, right = st.columns([3.2, 1], gap="medium", vertical_alignment="center")
         with left:
             if mode == "Regimes":
                 chart = regimes_map(y, show_conflict, card_iso, n)
@@ -1077,6 +1088,11 @@ def map_card():
             st.vega_lite_chart(chart, key=MAP_KEY[mode], on_select=map_clicked, selection_mode=MAP_SELECTIONS[mode],
                             width="stretch", alt=f"World map: {TITLES[mode].lower()} in the chosen year. Click a country for its card.")
             st.badge(badge, color="gray")
+        if BIG:  # full size: only the map (and the card beside it)
+            if right is not None:
+                with right:
+                    country_card(card_iso, y)
+            return
         if mode == "Arms flows":  # the chord ring of the HTML, in a full-width row under the map
             if pin_iso in NAMES:  # a pinned country: its card can open the compare page
                 st.markdown(f"**Who supplied whom in {y}**")
@@ -1205,11 +1221,14 @@ def numbers(y):
                      column_config={"Share": st.column_config.NumberColumn(format="%.0f%%")})
 
 
-st.header("What happens to democracy during and after armed conflict?", anchor=False)
-st.caption("Regimes (V-Dem), armed conflicts (UCDP) and arms transfers (SIPRI), 1950 to 2025. Hover for details, click a "
-           "country for its card.")
+if not BIG:
+    st.header("What happens to democracy during and after armed conflict?", anchor=False)
+    st.caption("Regimes (V-Dem), armed conflicts (UCDP) and arms transfers (SIPRI), 1950 to 2025. Hover for details, "
+               "click a country for its card.")
 year_bar = st.bottom.container()  # filled by the map card, so Play and the year stay in view while scrolling
 map_card()
+if BIG:  # full size: the map card is the whole page
+    st.stop()
 
 
 def warm_specs():

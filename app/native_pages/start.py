@@ -105,10 +105,10 @@ with left:
     with st.container(horizontal=True):
         if st.button("Explore the world map", type="primary", icon=":material/public:"):
             st.switch_page(WORLD_MAP)
-        if st.button("See the main finding", icon=":material/insights:"):
-            st.switch_page(FINDINGS)
         if st.button("Open a country timeline", icon=":material/timeline:"):
             st.switch_page(COMPARE)
+        if st.button("See the main finding", icon=":material/insights:"):
+            st.switch_page(FINDINGS)
     st.divider()
     st.pills(":gray[Or jump straight to a group of countries:]", START_GROUPS, key="start_group", on_change=group_chosen,
              wrap=True)

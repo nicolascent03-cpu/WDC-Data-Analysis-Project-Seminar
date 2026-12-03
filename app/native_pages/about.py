@@ -371,9 +371,9 @@ with t_about:
     with st.container(border=True):
         st.subheader("Where the numbers come from", anchor=False)
         with st.container(horizontal=True, vertical_alignment="center"):
-            st.markdown("Every figure comes from our notebooks 01 to 08, run on the original V-Dem, UCDP/PRIO and SIPRI "
-                        "downloads. The tables are in `data/clean/`. The regression results and how they are built are on "
-                        "the Findings page.", width="stretch")
+            st.markdown("Every figure comes from our notebooks 01 to 09, run on the original V-Dem, UCDP/PRIO and SIPRI "
+                        "downloads. The tables are in `data/clean/`; the website only reads and shows them. The regression "
+                        "results and how they are built are on the Findings page.", width="stretch")
             try:
                 st.page_link("native_pages/findings.py", label="Findings", icon=":material/arrow_forward:", width="content")
             except StreamlitAPIException:  # page run on its own, outside native_app.py's navigation

@@ -11,6 +11,12 @@ the Streamlit app.
 
 ---
 
+## 2026-12-03 · Start page: the website is a view of the project
+
+**What changed:** a framed note at the very top of Start says that the website only shows our project: the research (cleaning, merging, regressions) is in notebooks 01 to 09, and the website reads their tables in `data/clean/` without calculating results of its own, with a link to "How the numbers are built". About now says notebooks 01 to 09 (was 01 to 08).
+
+**Why:** "i want you to add this prominently but well and nice looking at the start of the page"
+
 ## 2026-12-03 · Full test of the website (5 test agents) and the fixes
 
 **What changed:** five test runs went through every page, mode, year, country, group and button (several thousand runs, no crash found apart from the 182-country error fixed before). Fixed from what they found:

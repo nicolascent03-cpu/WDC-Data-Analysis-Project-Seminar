@@ -95,6 +95,18 @@ def preview_map(y):
     return chart
 
 
+# ------------------------------------------------------------------ what this website is (and is not)
+with st.container(border=True):
+    note, link = st.columns([5, 1], gap="medium", vertical_alignment="center")
+    note.markdown(":primary[:material/science:] **This website shows our project, it is not the project itself.** "
+                  "The research happens in our notebooks 01 to 09: cleaning and merging V-Dem, UCDP and SIPRI, and "
+                  "running the regressions. The website only reads the tables those notebooks save in `data/clean/` "
+                  "and turns them into maps and charts. It does not calculate any results of its own.")
+    with link.container(horizontal=True, horizontal_alignment="right"):
+        if st.button("How the numbers are built", icon=":material/arrow_forward:", type="tertiary", key="start_about"):
+            st.switch_page("native_pages/about.py")
+st.space("small")
+
 # ------------------------------------------------------------------ hero
 left, right = st.columns([1, 1.1], gap="large", vertical_alignment="center")
 with left:

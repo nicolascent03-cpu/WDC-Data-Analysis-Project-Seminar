@@ -15,9 +15,13 @@ import sys
 import time
 from pathlib import Path
 
+import altair as alt
 import streamlit as st
 
 import native_data as nd
+
+# Altair stops at 5,000 rows per chart by default; comparing many countries (all 182: 76 years each) goes past that
+alt.data_transformers.disable_max_rows()
 
 # Streamlit Cloud runs a new commit without restarting the server: the pages are read again, but helper modules
 # imported before stay as they were, so a page could call a function its helper did not have yet (AttributeError

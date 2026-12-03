@@ -53,7 +53,8 @@ TIV_NOTE = ("All arms figures are SIPRI trend-indicator values (TIV) in millions
             "Historical states are drawn at today's borders (Soviet Union at Russia).")
 NOTES = {
     "Regimes": "Dots: small states.",
-    "Arms flows": "Line width: million TIV delivered. Country tint: main supplier, last 5 years.",
+    "Arms flows": "Line width: million TIV delivered." + (" Country tint: main supplier, last 5 years."
+                                                          if nd.main_supplier_table() is not None else ""),
     "Arms build-up": "Colour: regime. A thin line points home where a bubble had to move.",
 }
 
@@ -63,6 +64,9 @@ NAMES = panel.drop_duplicates("iso3").set_index("iso3")["country_name"].to_dict(
 REG_LABELS = [r.capitalize() for r in nd.REGIMES]
 REG_COLS = [nd.REGIME_COLOURS[r] for r in nd.REGIMES]
 SUP_ORDER = list(nd.SUPPLIER_COLOURS) + ["Other"]
+# notebook 09 tables still missing leave their features out: task 3 (exports, the year's totals), task 7 (main supplier)
+EXPORTS, FLOWS_YEAR = nd.exports_year(), nd.flows_year()
+HAS_TINT = nd.main_supplier_table() is not None
 fmt = "{:,.0f}".format
 
 
@@ -161,14 +165,15 @@ with st.sidebar:
         drawn = st.segmented_control("Deliveries drawn on the map", [25, 60, "All"], default=25, key="wm_topn",
                                      required=True, format_func=lambda k: k if k == "All" else f"Top {k}", width="stretch")
         top_n = None if drawn == "All" else (drawn or 25)
-        share = st.segmented_control("River shows", ["Amount", "Share of world total"], default="Amount", key="wm_share",
-                                     required=True, width="stretch") == "Share of world total"
+        if EXPORTS is not None:  # the suppliers' river needs notebook 09, task 3
+            share = st.segmented_control("River shows", ["Amount", "Share of world total"], default="Amount",
+                                         key="wm_share", required=True, width="stretch") == "Share of world total"
         # every supplier of 1950 to 2025 can be picked (type to search, e.g. Switzerland); "All suppliers" first
         pick = st.selectbox("Highlight a supplier", [ALL_SUP] + all_suppliers(), key="wm_highlight",
                             help="Draws every delivery of that supplier in the year, with the year's largest deliveries "
                                  "dimmed behind them.")
         highlight = None if pick == ALL_SUP else pick
-        tint = st.toggle("Tint countries by main supplier (last 5 years)", value=True, key="wm_tint")
+        tint = HAS_TINT and st.toggle("Tint countries by main supplier (last 5 years)", value=True, key="wm_tint")
     if mode != "Arms build-up":
         st.divider()
     card_iso = st.selectbox("Country details", sorted(NAMES, key=NAMES.get), index=None, key="wm_card_iso",
@@ -817,11 +822,13 @@ def buildup_top(y, n):
 def supplier_top(y):
     """Side panel of Arms flows: the 10 largest suppliers of the year as rows (rank, name, bar in the supplier's
     colour, TIV), the same list as the top-10 of Arms build-up, so the map keeps the same size in every mode."""
-    f = flows[(flows["year"] == y) & (flows["tiv"] > 0)]
-    top = f[~f["supplier"].map(nd.is_non_state)].groupby("supplier")["tiv"].sum().nlargest(10)
+    if EXPORTS is None:  # needs notebook 09, task 3
+        return None
+    e = EXPORTS[(EXPORTS["year"] == y) & (EXPORTS["tiv"] > 0)]
+    top = e[~e["supplier"].map(nd.is_non_state)].set_index("supplier")["tiv"].nlargest(10)
     if top.empty:
         return None
-    tot = f["tiv"].sum()
+    tot = e["tiv"].sum()
     d = pd.DataFrame({"k": range(len(top)), "rank": [str(k + 1) for k in range(len(top))], "name": list(top.index),
                       "v": top.values, "col": [nd.supplier_colour(s) for s in top.index]})
     d["val"] = [fmt(x) for x in d["v"]]
@@ -853,10 +860,9 @@ def supplier_top(y):
     return steady("sup_top", build, {"sup_top": d.to_dict("records")})
 
 
-@st.cache_data
 def regime_counts():
-    """Countries per regime type (columns 0-3) per year."""
-    return panel.pivot_table(index="year", columns="regime_type", values="iso3", aggfunc="count").reindex(range(Y0, Y1 + 1)).fillna(0)
+    """Countries per regime type (columns 0-3) per year (notebook 09, task 1)."""
+    return nd.regime_counts()
 
 
 def regime_bars(y):
@@ -889,8 +895,10 @@ def regime_bars(y):
 
 @st.cache_data
 def supplier_river():
-    t = flows.copy()
-    t["group"] = np.where(t["supplier"].isin(list(nd.SUPPLIER_COLOURS)), t["supplier"], "Other")
+    """Exports per year of the suppliers with a colour, the rest as "Other" (notebook 09, task 3a), or None."""
+    if EXPORTS is None:
+        return None
+    t = EXPORTS.assign(group=np.where(EXPORTS["supplier"].isin(list(nd.SUPPLIER_COLOURS)), EXPORTS["supplier"], "Other"))
     return t.pivot_table(index="year", columns="group", values="tiv", aggfunc="sum").reindex(range(Y0, Y1 + 1)).fillna(0)
 
 
@@ -1034,29 +1042,25 @@ TREND_H = 110
 
 @st.cache_data
 def trend_tables():
-    """Per year: regime counts, arms imported and its largest importer, deliveries, transfers, top supplier and
-    recipient, the 10-year build-up split by regime and the number of countries that received major arms."""
+    """Per year, from the tables of notebook 09: regime counts (task 1), world imports and the largest importer
+    (task 2), the 10-year build-up split by regime (task 4) and, once task 3 is done, deliveries, transfers and the
+    top supplier and recipient."""
     rc = regime_counts()
     t = pd.DataFrame(index=range(Y0, Y1 + 1))
-    t["dem"], t["aut"] = rc.get(2, 0) + rc.get(3, 0), rc.get(0, 0) + rc.get(1, 0)
-    imp = panel.groupby("year")["arms_imports_tiv"]
-    t["imported"] = imp.sum().reindex(t.index).fillna(0)
-    top = panel.loc[panel["arms_imports_tiv"] > 0].sort_values("arms_imports_tiv").groupby("year").tail(1).set_index("year")
-    t["top_imp"] = top["country_name"].reindex(t.index).fillna("–")
-    f = flows[flows["tiv"] > 0]
-    t["delivered"] = f.groupby("year")["tiv"].sum().reindex(t.index).fillna(0)
-    t["transfers"] = f.groupby("year").size().reindex(t.index).fillna(0)
-    named = f[~f["supplier"].map(nd.is_non_state)]
-    ts = named.groupby(["year", "supplier"])["tiv"].sum().reset_index().sort_values("tiv").groupby("year").tail(1).set_index("year")
-    t["top_sup"] = ts["supplier"].reindex(t.index).fillna("–")
-    t["top_sup_tiv"] = ts["tiv"].reindex(t.index).fillna(0)
-    tr = f.groupby(["year", "recipient_iso3"])["tiv"].sum().reset_index().sort_values("tiv").groupby("year").tail(1).set_index("year")
-    t["top_rec"] = tr["recipient_iso3"].map(lambda i: NAMES.get(i, i)).reindex(t.index).fillna("–")
-    b = nd.buildup_rows().reindex(t.index).fillna(0)
+    t["dem"], t["aut"] = rc[2] + rc[3], rc[0] + rc[1]
+    imp = nd.imports_year()
+    t["imported"] = imp["imports_tiv"].fillna(0)
+    t["top_imp"] = imp["top_importer_name"].fillna("–")
+    if FLOWS_YEAR is not None:
+        t["delivered"] = FLOWS_YEAR["delivered_tiv"].fillna(0)
+        t["transfers"] = FLOWS_YEAR["transfers"].fillna(0)
+        t["top_sup"] = FLOWS_YEAR["top_supplier"].fillna("–")
+        t["top_sup_tiv"] = FLOWS_YEAR["top_supplier_tiv"].fillna(0)
+        t["top_rec"] = FLOWS_YEAR["top_recipient"].map(lambda i: NAMES.get(i, i)).fillna("–")
+    b = nd.buildup_rows()
     tot = b.sum(axis=1).replace(0, np.nan)
     t["to_dem"] = ((b[2] + b[3]) / tot * 100).fillna(0)
     t["to_aut"] = ((b[0] + b[1]) / tot * 100).fillna(0)
-    t["receivers"] = (nd.arms_rolling_hosted() > 0).sum(axis=1).reindex(t.index).fillna(0)
     return t
 
 
@@ -1128,7 +1132,11 @@ def trends(y):
     """The trend charts of the mode, prepared (not drawn): a list of (key, title, spec), drawn side by side."""
     t = trend_tables()
     r = t.loc[y]
+    imported = trend("tr_imported", "Major arms imported, million TIV", {"Imported": t["imported"]}, [ACC_BAR], y,
+                     [f"{fmt(r['imported'])} · largest importer {r['top_imp']}"], mark="bar")
     if mode == "Arms flows":
+        if FLOWS_YEAR is None:  # the year's deliveries and transfers need notebook 09, task 3
+            return [imported]
         return [trend("tr_delivered", "Major arms delivered, million TIV", {"Delivered": t["delivered"]}, [ACC_BAR], y,
                       [f"{fmt(r['delivered'])} · top supplier {r['top_sup']}"], mark="bar"),
                 trend("tr_transfers", "Transfers (supplier to recipient)", {"Transfers": t["transfers"]}, [INK2], y,
@@ -1137,15 +1145,15 @@ def trends(y):
         return [trend("tr_split", "Where the arms of 10 years went, % of million TIV",
                       {"To democracies": t["to_dem"], "To autocracies": t["to_aut"]}, [REG_COLS[2], REG_COLS[1]], y,
                       [f"{r['to_dem']:.0f}% to democracies", f"{r['to_aut']:.0f}% to autocracies"], y_format="d"),
-                trend("tr_receivers", "Countries that received major arms in 10 years", {"Countries": t["receivers"]},
-                      [INK2], y, [f"{int(r['receivers'])} countries"])]
+                imported]
+    regimes = trend("tr_regimes", "Democracies and autocracies, number of countries",
+                    {"Democracies": t["dem"], "Autocracies": t["aut"]}, [REG_COLS[2], REG_COLS[1]], y,
+                    [f"{int(r['dem'])} democracies", f"{int(r['aut'])} autocracies"])
     ex = exporters()
+    if ex is None or FLOWS_YEAR is None:  # the exporter chart needs notebook 09, task 3
+        return [regimes, imported]
     top = ex.loc[y].idxmax() if ex.loc[y].sum() else None  # the highest line carries the label
-    return [trend("tr_regimes", "Democracies and autocracies, number of countries",
-                  {"Democracies": t["dem"], "Autocracies": t["aut"]}, [REG_COLS[2], REG_COLS[1]], y,
-                  [f"{int(r['dem'])} democracies", f"{int(r['aut'])} autocracies"]),
-            trend("tr_imported", "Major arms imported, million TIV", {"Imported": t["imported"]}, [ACC_BAR], y,
-                  [f"{fmt(r['imported'])} · largest importer {r['top_imp']}"], mark="bar"),
+    return [regimes, imported,
             trend("tr_exported", "Major arms exported, million TIV", {k: ex[k] for k in EXPORTERS}, EXPORTER_COLS, y,
                   # one label, at the highest line: the largest single exporter of the year ("All other suppliers" is
                   # many countries together, so it is never named as the largest exporter)
@@ -1158,7 +1166,10 @@ EXPORTERS = ["United States", "Soviet Union / Russia", "All other suppliers"]
 
 @st.cache_data
 def exporters():
-    f = flows[flows["tiv"] > 0]
+    """Exports per year of the United States, the Soviet Union and Russia, and all others (notebook 09, task 3a)."""
+    if EXPORTS is None:
+        return None
+    f = EXPORTS
     who = np.where(f["supplier"] == "United States", EXPORTERS[0],
                    np.where(f["supplier"].isin(["Soviet Union", "Russia"]), EXPORTERS[1], EXPORTERS[2]))
     return (f.assign(who=who).pivot_table(index="year", columns="who", values="tiv", aggfunc="sum")
@@ -1324,8 +1335,9 @@ def draw_map_card():
             riv_key = "riv_reg"
         elif mode == "Arms flows":
             sup = supplier_river()
-            riv = river("riv_sup", {("Other suppliers" if k == "Other" else k): sup.get(k, pd.Series(0, index=sup.index))
-                                    for k in SUP_ORDER}, y, f"{y} · {fmt(sup.loc[y].sum())} million TIV", share=share)
+            riv = None if sup is None else river(
+                "riv_sup", {("Other suppliers" if k == "Other" else k): sup.get(k, pd.Series(0, index=sup.index))
+                            for k in SUP_ORDER}, y, f"{y} · {fmt(sup.loc[y].sum())} million TIV", share=share)
             riv_key = "riv_sup"
         else:
             b = nd.buildup_rows()
@@ -1397,7 +1409,9 @@ def draw_map_card():
                     country_card(card_iso, y)
                 elif mode == "Arms flows":
                     side_header(f"Largest suppliers in {y}", "Million TIV delivered in the year")
-                    if side is None:
+                    if EXPORTS is None:
+                        st.caption("Needs the exports table of notebook 09 (task 3).")
+                    elif side is None:
                         st.info(f"No deliveries in {y}.", icon=":material/info:")
                     else:
                         st.vega_lite_chart(side, key="sup_top_chart", width="stretch",
@@ -1422,8 +1436,9 @@ def draw_map_card():
                                         alt="The 10 countries that received the most major arms in the 10 years up to the chosen year")
 
         # river of time and the trend charts, prepared above: click a year to jump there
-        with riv_col:
-            river_draw(riv_key, riv)
+        if riv is not None:  # Arms flows: the suppliers' river needs notebook 09, task 3
+            with riv_col:
+                river_draw(riv_key, riv)
         trends_draw(prepared)
 
         st.caption(NOTES[mode])

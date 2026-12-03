@@ -35,10 +35,49 @@ HISTORICAL = {"DDR": "DEU", "VDR": "VNM", "YMD": "YEM"}  # drawn at today's coun
 
 @st.cache_data
 def load_panel():
+    """panel.csv (notebook 05) with arms_10, the arms received in the 10 years up to each year, from reg_panel.csv
+    (notebook 08)."""
     panel = pd.read_csv(CLEAN / "panel.csv")
-    panel = panel.sort_values(["iso3", "year"])
-    panel["arms_10"] = panel.groupby("iso3")["arms_imports_tiv"].transform(lambda s: s.rolling(10, min_periods=1).sum())
-    return panel
+    a10 = pd.read_csv(CLEAN / "reg_panel.csv", usecols=["iso3", "year", "arms_10"])
+    return panel.merge(a10, on=["iso3", "year"], how="left").sort_values(["iso3", "year"])
+
+
+def web_table(name):
+    """A table of notebook 09 (data/clean/<name>.csv), or None while that task has not been done. A feature that
+    needs a missing table is left out of the page."""
+    path = CLEAN / f"{name}.csv"
+    return pd.read_csv(path) if path.exists() else None
+
+
+REGIME_COLS = ["closed_autocracy", "electoral_autocracy", "electoral_democracy", "liberal_democracy"]
+
+
+@st.cache_data
+def regime_counts():
+    """Countries per regime type (columns 0-3) per year, from web_regime_counts.csv (notebook 09, task 1)."""
+    t = web_table("web_regime_counts").set_index("year")[REGIME_COLS]
+    t.columns = range(4)
+    return t.reindex(range(1950, 2026)).fillna(0)
+
+
+@st.cache_data
+def imports_year():
+    """World arms imports and the largest importer per year, from web_imports_year.csv (notebook 09, task 2)."""
+    return web_table("web_imports_year").set_index("year").reindex(range(1950, 2026))
+
+
+@st.cache_data
+def exports_year():
+    """Exports per supplier and year (web_exports_year.csv, notebook 09, task 3a), or None."""
+    return web_table("web_exports_year")
+
+
+@st.cache_data
+def flows_year():
+    """The year's delivered TIV, transfers, top supplier and recipient (web_flows_year.csv, notebook 09, task 3b),
+    or None."""
+    t = web_table("web_flows_year")
+    return None if t is None else t.set_index("year").reindex(range(1950, 2026))
 
 
 def _equal_earth_inverse(X, Y):
@@ -133,18 +172,17 @@ def is_non_state(name):
 
 # ------------------------------------------------------------------ World map: arms build-up and country tint
 @st.cache_data
-def arms_rolling(window=10):
-    """Arms imports received in the `window` years up to each year, as a year x iso3 table on the full 1950-2025 grid
-    (years without a delivery count as 0), like BUB.roll in app/site/adc.html."""
+def arms_rolling():
+    """arms_10 of reg_panel.csv (notebook 08) as a year x iso3 table on the 1950-2025 grid (0 where a country has
+    no row)."""
     p = load_panel()
-    a = p.pivot_table(index="year", columns="iso3", values="arms_imports_tiv", aggfunc="sum")
-    return a.reindex(range(1950, 2026)).fillna(0).rolling(window, min_periods=1).sum()
+    return p.pivot_table(index="year", columns="iso3", values="arms_10", aggfunc="sum").reindex(range(1950, 2026)).fillna(0)
 
 
 @st.cache_data
-def arms_rolling_hosted(window=10):
+def arms_rolling_hosted():
     """arms_rolling() with historical states added to today's country (East Germany to Germany), as drawn on the map."""
-    a = arms_rolling(window)
+    a = arms_rolling()
     return a.T.groupby(lambda iso: HISTORICAL.get(iso, iso)).sum().T
 
 
@@ -155,34 +193,30 @@ def regime_grid():
 
 
 @st.cache_data
-def buildup_rows(window=10):
-    """World arms received in the `window` years to each year, split by the recipient's regime type in that year
-    (columns 0-3, and 4 = no regime data). A historical state that no longer exists takes the regime of today's
-    country, as buildRows() in app/site/adc.html."""
-    a, reg = arms_rolling(window), regime_grid()
-    out = pd.DataFrame(0.0, index=a.index, columns=range(5))
-    for iso in a.columns:
-        r = reg[iso] if iso in reg else pd.Series(np.nan, index=a.index)
-        host = HISTORICAL.get(iso)
-        if host and host in reg:
-            r = r.fillna(reg[host])
-        band = r.fillna(4).astype(int)
-        for k in range(5):
-            out[k] += a[iso].where(band == k, 0)
-    return out
+def buildup_rows():
+    """World arms received in the 10 years to each year, split by the recipient's regime type in that year
+    (columns 0-3, and 4 = no regime data), from web_buildup_regime.csv (notebook 09, task 4)."""
+    t = web_table("web_buildup_regime").set_index("year")[REGIME_COLS + ["no_regime"]]
+    t.columns = range(5)
+    return t.reindex(range(1950, 2026)).fillna(0)
 
 
 @st.cache_data
-def main_suppliers(y, years=5):
-    """{recipient iso3 (map country): main state supplier over the `years` years up to y}, the country tint of the
-    Arms flows map (FL.tints in app/site/flows.js)."""
-    f = load_flows()
-    w = f[(f["year"] > y - years) & (f["year"] <= y) & ~f["supplier"].map(is_non_state)].copy()
-    w["iso"] = w["recipient_iso3"].replace(HISTORICAL)
-    s = w.groupby(["iso", "supplier"])["tiv"].sum()
-    if s.empty:
+def main_supplier_table():
+    """Main supplier of the last 5 years per recipient and year (web_main_supplier.csv, notebook 09, task 7), or None."""
+    return web_table("web_main_supplier")
+
+
+@st.cache_data
+def main_suppliers(y):
+    """{recipient iso3 (map country): main supplier of the 5 years up to y}, the country tint of the Arms flows map,
+    from web_main_supplier.csv; {} while that table does not exist. A historical state shares today's country's
+    place on the map: the one with the larger 5-year total gives the colour."""
+    t = main_supplier_table()
+    if t is None:
         return {}
-    return s.groupby(level=0).idxmax().map(lambda t: t[1]).to_dict()
+    w = t[t["year"] == y].assign(iso=lambda d: d["iso3"].replace(HISTORICAL)).sort_values("tiv_5y")
+    return w.groupby("iso")["main_supplier"].last().to_dict()
 
 
 # ------------------------------------------------------------------ Countries & compare page
@@ -234,13 +268,9 @@ def regime_spans():
 
 @st.cache_data
 def conflict_runs():
-    """Runs of consecutive years with the same conflict intensity (1 = minor, 2 = war) per country, from the panel."""
-    p = load_panel()
-    p = p[p["max_intensity"] > 0][["iso3", "year", "max_intensity"]].sort_values(["iso3", "year"])
-    new = (p["iso3"] != p["iso3"].shift()) | (p["year"] != p["year"].shift() + 1) | (p["max_intensity"] != p["max_intensity"].shift())
-    p["run"] = new.cumsum()
-    return p.groupby("run").agg(iso3=("iso3", "first"), start=("year", "min"), end=("year", "max"),
-                                intensity=("max_intensity", "first")).reset_index(drop=True)
+    """Runs of consecutive years with the same conflict intensity (1 = minor, 2 = war) per country, from
+    web_conflict_runs.csv (notebook 09, task 8)."""
+    return web_table("web_conflict_runs").sort_values(["iso3", "start"]).reset_index(drop=True)
 
 
 @st.cache_data

@@ -258,7 +258,7 @@ def forest(rows):
 
 
 def sup_chart():
-    s = nr.supplier_series(nr._mtime("reg_suppliers"))
+    s = nr.supplier_series(nr._mtime("web_supplier_dem_regime"))
     long = s.melt(id_vars="year", value_vars=["dem", "aut", "all"], var_name="key", value_name="v").dropna()
     names = {"all": "All recipients", "dem": "Democratic recipients", "aut": "Autocratic recipients"}
     long["Series"] = long["key"].map(names)
@@ -297,13 +297,16 @@ def sup_chart():
 # ------------------------------------------------------------------ the numbers of the three answers
 # Taken from the result files, so they follow notebook 08 when it is run again.
 def es_window(t0=6, t1=9):
-    """Mean event-study estimate in years t0 to t1 after onset, and whether every interval there excludes zero."""
+    """The event-study estimates of years t0 to t1 after onset as they are in reg_eventstudy.csv (notebook 08): the
+    smallest and the largest as text ("−0.018 to −0.024"), and whether every interval there excludes zero."""
     if es is None or es.empty:
         return None, False
     r = es[(es["group"] == "all") & es["t"].between(t0, t1)]
     if r.empty:
         return None, False
-    return float(r["coef"].mean()), bool(((r["ci_high"] < 0) | (r["ci_low"] > 0)).all())
+    lo, hi = sorted([r["coef"].min(), r["coef"].max()], key=abs)
+    text = nr.sgn(lo) if lo == hi else f"{nr.sgn(lo)} to {nr.sgn(hi)}"
+    return text, bool(((r["ci_high"] < 0) | (r["ci_low"] > 0)).all())
 
 
 def term(model, name):
@@ -332,8 +335,9 @@ def summary():
     es_v, es_clear = es_window()
     b2, c3 = term("A1_k5", "onset:arms_z"), term("C3_k5", "onset:sup_dem_pre5")
     c1, c2, c3c = st.columns(3, gap="medium")
-    answer_card(c1, "1 · Democracy after a conflict starts", "–" if es_v is None else nr.sgn(es_v),
-                "democracy index 6 to 9 years after onset, against countries without conflict", es_clear)
+    answer_card(c1, "1 · Democracy after a conflict starts", "–" if es_v is None else es_v,
+                "democracy index 6 to 9 years after onset (one estimate per year), against countries without conflict",
+                es_clear)
     answer_card(c2, "2 · Effect of arms imports", "–" if b2 is None else nr.sgn(b2["coef"]),
                 "per standard deviation more arms imports, 5 years after onset", clear(b2),
                 None if b2 is None else ci_txt(b2["ci_low"], b2["ci_high"]))
@@ -380,8 +384,8 @@ def q1_card():
             return
         v, is_clear = es_window()
         if es_src == "real" and v is not None:
-            takeaway(f"No gap before the onset. Afterwards democracy slowly falls behind: {nr.sgn(v)} on average "
-                     f"6 to 9 years later{' (clear)' if is_clear else ''}.")
+            takeaway(f"No gap before the onset. Afterwards democracy slowly falls behind: {v} "
+                     f"6 to 9 years later{' (clear in every one of these years)' if is_clear else ''}.")
         st.markdown(legend_line([(nr.ES_NAME["all"], nr.ES_COL["all"], "■"), ("Band: 95% confidence interval", "#5a5955", "■")]))
         chart = es_chart(["all"])
         if chart is None:
@@ -468,14 +472,16 @@ def q3_card():
     allr = res[res["coef"].notna() & res["model"].notna()] if res is not None else pd.DataFrame()
     with st.container(border=True):
         heading("3 · Does it matter who supplied the arms?", res_src,
-                help="Left: the regression (dot: estimate; line: 95% interval). Right: how democratic the suppliers were "
-                     "each year, weighted by TIV, for all importing countries.")
+                help="The regression (dot: estimate; line: 95% interval). With notebook 09, task 5, a chart beside it "
+                     "shows how democratic the suppliers were each year, weighted by TIV.")
         rows = allr[allr["model"].str.contains(r"^C\d*_")] if not allr.empty else allr
         c3 = term("C3_k5", "onset:sup_dem_pre5")
         if c3 is not None:
             takeaway("No clear difference between arms from democracies and arms from autocracies."
                      if not clear(c3) else "Arms from democracies go with a different change.")
-        left, right = st.columns(2, gap="large")
+        series = nr.supplier_series(nr._mtime("web_supplier_dem_regime"))
+        # the chart of supplier democracy needs notebook 09, task 5; without it the regression takes the full width
+        left, right = st.columns(2, gap="large") if series is not None else (st.container(), None)
         with left:
             if rows.empty:
                 st.info("Not available yet: the supplier regression of notebook 08 has not been run.",
@@ -485,10 +491,8 @@ def q3_card():
                             help=dict((t, d) for _, t, d in nr.FOREST).get("Who supplied the arms (C)"))
                 st.altair_chart(forest(rows), key="fd_forest_C", width="stretch",
                                 alt="Supplier democracy before onset and the change in democracy after it, with 95% intervals")
-        with right:
-            if sup is None or sup.empty:
-                st.info("Not available yet: the supplier table of notebook 08 does not exist.", icon=":material/hourglass_empty:")
-            else:
+        if right is not None:
+            with right:
                 st.markdown("**Who supplied the arms, 1950 to 2025**")
                 st.markdown(legend_line([("All recipients", nr.INK, "━"), ("Democratic recipients", nr.REG_COLS[3], "━"),
                                          ("Autocratic recipients", nr.REG_COLS[0], "━")]))

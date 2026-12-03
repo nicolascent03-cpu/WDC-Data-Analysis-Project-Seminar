@@ -11,6 +11,21 @@ the Streamlit app.
 
 ---
 
+## 2026-12-03 · The website only shows our own tables (notebook 09)
+
+**What changed:** the app no longer computes yearly numbers itself. It reads the tables of notebook 09, and a feature whose table does not exist yet is left out until it does.
+- **From our tables now:** regime counts (task 1), world imports and the largest importer (task 2), the arms build-up by regime (task 4), the runs of conflict years (task 8), and every country's 10-year arms total (`arms_10` in `reg_panel.csv`, notebook 08).
+- **Left out until the table exists:**
+  - the suppliers' river, the exporter chart, the delivered and transfers charts and the largest suppliers list (task 3);
+  - the "Who supplied the arms, 1950 to 2025" chart on Findings (task 5);
+  - conflict names on Countries & compare (task 6);
+  - the main-supplier tint of the Arms flows map and in the chord cards (task 7).
+- **Removed:** the chart "Countries that received major arms in 10 years" (no table of ours), and the average −0.022 on Findings, question 1. The card now shows the yearly estimates of `reg_eventstudy.csv` for years 6 to 9 as they are (−0.018 to −0.024).
+- **Build-up:** with task 4, East Germany after 1990 and South Vietnam after 1975 no longer count in the 10-year totals (they have no rows in the panel then), so a few years in 1976–1999 are lower than before.
+- **Still done in the app:** only small steps on the selected year or countries (filter, sort, add up one year's rows for a tooltip, card or chart).
+
+**Why:** "build everything that the website only relies on our data, remove everything else besides really small stuff"
+
 ## 2026-12-03 · The website reads only our data (no more data.json)
 
 **What changed:** the app no longer reads `app/site/data.json` for any number.

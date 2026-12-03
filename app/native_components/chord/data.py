@@ -124,8 +124,10 @@ def _card(key, y):
     if len(row) and pd.notna(row["arms_imports_tiv"].iloc[0]):
         im["total"] = round(float(row["arms_imports_tiv"].iloc[0]), 2)
         im["other"] = round(max(0.0, im["total"] - sum(x["v"] for x in im["top"])), 2)
-    win = f[(f["year"] > y - 5) & (f["year"] <= y) & (f["recipient_iso3"] == iso) & ~f["supplier"].isin(NON_STATE)] if iso else f.iloc[0:0]
-    main = win.groupby("supplier")["tiv"].sum().idxmax() if len(win) else None
+    # main supplier of the last 5 years: web_main_supplier.csv (notebook 09, task 7); left out while it does not exist
+    ms = nd.main_supplier_table()
+    hit = ms[(ms["iso3"] == iso) & (ms["year"] == y)] if ms is not None and iso else None
+    main = hit["main_supplier"].iloc[0] if hit is not None and len(hit) else None
     world = float(f.loc[f["year"] == y, "tiv"].sum())
     return {"key": key, "name": name, "year": int(y), "regime": regime, "imp": im, "exp": ex,
             "main": main, "mainColor": nd.supplier_colour(main) if main else None,

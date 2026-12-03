@@ -99,16 +99,13 @@ def a1_points(res, term):
 
 @st.cache_data
 def supplier_series(key):
-    """Mean supplier democracy per year: all recipients, democratic (regime 2-3) and autocratic (0-1) recipients."""
-    sup, _ = load("reg_suppliers")
-    reg = load_panel()[["iso3", "year", "regime_type"]]
-    d = sup.dropna(subset=["sup_dem"]).merge(reg, on=["iso3", "year"], how="left")
-    d["side"] = pd.cut(d["regime_type"], [-1, 1.5, 4], labels=["aut", "dem"])
-    out = d.groupby("year")["sup_dem"].agg(all="mean", n="count")
-    by = d.groupby(["year", "side"], observed=False)["sup_dem"].agg(["mean", "count"]).unstack("side")
-    out["dem"], out["aut"] = by[("mean", "dem")], by[("mean", "aut")]
-    out["nd"], out["na"] = by[("count", "dem")], by[("count", "aut")]
-    return out.reindex(range(1950, 2026)).reset_index()
+    """Mean supplier democracy per year of all, democratic and autocratic recipients, from
+    web_supplier_dem_regime.csv (notebook 09, task 5), or None while that table does not exist."""
+    path = CLEAN / "web_supplier_dem_regime.csv"
+    if not path.exists():
+        return None
+    t = pd.read_csv(path).rename(columns={"n_all": "n", "n_dem": "nd", "n_aut": "na"})
+    return t.set_index("year").reindex(range(1950, 2026)).reset_index()
 
 
 def sgn(v, d=3):

@@ -107,17 +107,6 @@ def a1_points(res, term):
     return out.sort_values("k")
 
 
-@st.cache_data
-def supplier_series(key):
-    """Mean supplier democracy per year of all, democratic and autocratic recipients, from
-    web_supplier_dem_regime.csv (notebook 09, task 5), or None while that table does not exist."""
-    path = CLEAN / "web_supplier_dem_regime.csv"
-    if not path.exists():
-        return None
-    t = pd.read_csv(path).rename(columns={"n_all": "n", "n_dem": "nd", "n_aut": "na"})
-    return t.set_index("year").reindex(range(1950, 2026)).reset_index()
-
-
 def sgn(v, d=3):
     if v is None or pd.isna(v):
         return "–"

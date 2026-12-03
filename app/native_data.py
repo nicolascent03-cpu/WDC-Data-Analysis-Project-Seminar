@@ -43,10 +43,8 @@ def load_panel():
 
 
 def web_table(name):
-    """A table of notebook 09 (data/clean/<name>.csv), or None while that task has not been done. A feature that
-    needs a missing table is left out of the page."""
-    path = CLEAN / f"{name}.csv"
-    return pd.read_csv(path) if path.exists() else None
+    """A table of notebook 09 (data/clean/<name>.csv)."""
+    return pd.read_csv(CLEAN / f"{name}.csv")
 
 
 REGIME_COLS = ["closed_autocracy", "electoral_autocracy", "electoral_democracy", "liberal_democracy"]
@@ -64,20 +62,6 @@ def regime_counts():
 def imports_year():
     """World arms imports and the largest importer per year, from web_imports_year.csv (notebook 09, task 2)."""
     return web_table("web_imports_year").set_index("year").reindex(range(1950, 2026))
-
-
-@st.cache_data
-def exports_year():
-    """Exports per supplier and year (web_exports_year.csv, notebook 09, task 3a), or None."""
-    return web_table("web_exports_year")
-
-
-@st.cache_data
-def flows_year():
-    """The year's delivered TIV, transfers, top supplier and recipient (web_flows_year.csv, notebook 09, task 3b),
-    or None."""
-    t = web_table("web_flows_year")
-    return None if t is None else t.set_index("year").reindex(range(1950, 2026))
 
 
 def _equal_earth_inverse(X, Y):
@@ -170,7 +154,7 @@ def is_non_state(name):
     return name == "Other" or str(name).endswith("*") or str(name).lower().startswith("unknown")
 
 
-# ------------------------------------------------------------------ World map: arms build-up and country tint
+# ------------------------------------------------------------------ World map: arms build-up
 @st.cache_data
 def arms_rolling():
     """arms_10 of reg_panel.csv (notebook 08) as a year x iso3 table on the 1950-2025 grid (0 where a country has
@@ -199,24 +183,6 @@ def buildup_rows():
     t = web_table("web_buildup_regime").set_index("year")[REGIME_COLS + ["no_regime"]]
     t.columns = range(5)
     return t.reindex(range(1950, 2026)).fillna(0)
-
-
-@st.cache_data
-def main_supplier_table():
-    """Main supplier of the last 5 years per recipient and year (web_main_supplier.csv, notebook 09, task 7), or None."""
-    return web_table("web_main_supplier")
-
-
-@st.cache_data
-def main_suppliers(y):
-    """{recipient iso3 (map country): main supplier of the 5 years up to y}, the country tint of the Arms flows map,
-    from web_main_supplier.csv; {} while that table does not exist. A historical state shares today's country's
-    place on the map: the one with the larger 5-year total gives the colour."""
-    t = main_supplier_table()
-    if t is None:
-        return {}
-    w = t[t["year"] == y].assign(iso=lambda d: d["iso3"].replace(HISTORICAL)).sort_values("tiv_5y")
-    return w.groupby("iso")["main_supplier"].last().to_dict()
 
 
 # ------------------------------------------------------------------ Countries & compare page

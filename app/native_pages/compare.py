@@ -36,7 +36,6 @@ SPEEDS = {"0.5×": 2.4, "1×": 1.2, "2×": 0.6}  # seconds per year
 PERIOD_SPACE = 255  # px left empty in the year bar where the period buttons (1950–2025, Cold War, Since 1992) were
 CONFLICT = {2: "War", 1: "Minor conflict", 0: "No armed conflict"}
 CONFLICT_COLOURS = {"War": "#ece8e0", "Minor conflict": "#6a655d"}  # as in the HTML version (dark theme)
-UCDP_TYPE = {1: "Extrasystemic", 2: "Interstate", 3: "Intrastate", 4: "Internationalised intrastate"}
 EXTRA_SUP = ["#2bb5c0", "#a3b54a", "#e07ab0", "#b98a68", "#a39d92", "#6f6a62"]  # suppliers without a fixed colour
 UNKNOWN = "unknown supplier(s)"
 ARMS = "#8a857c"  # arms-import bars in the one-axis chart (grey, as in the HTML version)
@@ -182,40 +181,12 @@ DASH = {iso: "solid" if k < len(nd.COMPARE_COLOURS) else "dot" for k, iso in enu
 # ------------------------------------------------------------------ data helpers
 @st.cache_data
 def load_conflicts():
-    """Every UCDP conflict per country with its name and its periods (runs of years with the same intensity and type),
-    from data/clean/ucdp_conflicts.csv (notebook 09, task 6). Named as in the HTML version: interstate conflicts name
-    the other side ("vs. Somalia"), others side B. Until that file exists, the conflict years of panel.csv, one unnamed
-    row per country (id -1)."""
-    cols = ["iso3", "id", "name", "sides", "territory", "start", "end", "intensity", "type"]
-    path = nd.CLEAN / "ucdp_conflicts.csv"
-    if not path.exists():
-        r = nd.conflict_runs()
-        return pd.DataFrame({"iso3": r["iso3"], "id": -1, "name": "Armed conflict", "sides": "", "territory": "",
-                             "start": r["start"], "end": r["end"], "intensity": r["intensity"], "type": ""})[cols]
-    c = pd.read_csv(path).sort_values(["iso3", "conflict_id", "year"])
-    c["territory_name"] = c["territory_name"].fillna("")
-    names = panel.drop_duplicates("iso3").set_index("iso3")["country_name"].to_dict()
-    rows = []
-    for (iso, cid), g in c.groupby(["iso3", "conflict_id"]):
-        side_a, side_b = g["side_a"].iloc[-1], g["side_b"].iloc[-1]
-        sa, sb = side_a.replace("Government of ", ""), side_b.replace("Government of ", "")
-        inter = (g["type_of_conflict"] == 2).any()
-        is_b = sb.split(" (")[0] == names.get(iso)  # this country is side B (e.g. Russia vs. Ukraine on Ukraine's page)
-        name = "vs. " + (sa if is_b else sb) if inter else sb
-        new = ((g["year"].diff() != 1) | (g["intensity_level"] != g["intensity_level"].shift())
-               | (g["type_of_conflict"] != g["type_of_conflict"].shift()))
-        for _, run in g.groupby(new.cumsum()):
-            rows.append((iso, cid, name, f"{side_a} vs. {side_b}", run["territory_name"].iloc[-1], int(run["year"].min()),
-                         int(run["year"].max()), int(run["intensity_level"].iloc[0]),
-                         UCDP_TYPE.get(int(run["type_of_conflict"].iloc[0]), "")))
-    return pd.DataFrame(rows, columns=cols)
-
-
-@st.cache_data
-def active_conflicts(isos, y):
-    c = load_conflicts()
-    c = c[c["iso3"].isin(isos) & (c["start"] <= y) & (c["end"] >= y)]
-    return c.groupby("iso3")["name"].agg(lambda s: list(dict.fromkeys(s))).to_dict()
+    """The conflict years of every country as runs of years with the same intensity, from web_conflict_runs.csv
+    (notebook 09, task 8). One row per run, all called "Armed conflict": the names and sides of the conflicts are not
+    in our tables."""
+    r = nd.conflict_runs()
+    return pd.DataFrame({"iso3": r["iso3"], "name": "Armed conflict", "start": r["start"], "end": r["end"],
+                         "intensity": r["intensity"]})
 
 
 @st.cache_data
@@ -728,15 +699,11 @@ def style(isos):
 def one_axis_data(isos, a, b):
     """Per country and year: democracy index, arms imports and hover texts; conflict runs as shading spans."""
     d = period_panel(isos, a, b)
-    conf = load_conflicts()
     parts = []
     for iso in isos:
         t = d[d["iso3"] == iso][["iso3", "year", "democracy_index", "arms_imports_tiv", "regime_label", "max_intensity"]].copy()
-        c = conf[conf["iso3"] == iso]
-        names = [", ".join(dict.fromkeys(c.loc[(c["start"] <= yr) & (c["end"] >= yr), "name"])) for yr in t["year"]]
         t["Democracy index"] = [f"{v:.2f} ({reg})" if pd.notna(v) else "no data" for v, reg in zip(t["democracy_index"], t["regime_label"])]
-        t["Conflict"] = [(CONFLICT[int(m)] + (f" ({nm[:60]})" if nm else "")) if pd.notna(m) else "no data"
-                         for m, nm in zip(t["max_intensity"], names)]
+        t["Conflict"] = [CONFLICT[int(m)] if pd.notna(m) else "no data" for m in t["max_intensity"]]
         t["Arms imports"] = t["arms_imports_tiv"].map(fmt_tiv)
         parts.append(t)
     t = pd.concat(parts)
@@ -833,7 +800,7 @@ def regime_chart(isos, a, b):
 
 @st.cache_data
 def conflict_data(isos, a, b):
-    """One row per conflict (named as in the HTML version), bars for its war and minor years in the period."""
+    """One row per country with conflict years in the period, bars for its war and minor years."""
     c = load_conflicts()
     c = c[c["iso3"].isin(isos) & (c["end"] >= a) & (c["start"] <= b)].copy()
     if c.empty:
@@ -849,12 +816,10 @@ def conflict_data(isos, a, b):
     c["x0"], c["x1"] = c["s"] - .5, c["e"] + .5
     c["kind"] = c["intensity"].map({2: "War", 1: "Minor conflict"})
     c["Country"] = c["iso3"].map(NAMES)
-    c["Type"] = np.where(c["id"] < 0, "Armed conflict (no names yet: notebook 09, task 6)",
-                         c["type"] + np.where(c["territory"] != "", " · territory: " + c["territory"], " · over government"))
     c["Years"] = c["start"].astype(str) + np.where(c["end"] > c["start"], "–" + c["end"].astype(str), "")
     c["Intensity"] = np.where(c["intensity"] == 2, "War, 1000+ battle deaths a year", "Minor, 25–999 battle deaths a year")
     rows = list(dict.fromkeys(c["row"]))
-    out = c[["row", "right", "x0", "x1", "kind", "name", "Country", "sides", "Type", "Years", "Intensity"]]
+    out = c[["row", "right", "x0", "x1", "kind", "name", "Country", "Years", "Intensity"]]
     have = set(c["iso3"].unique())
     return out, rows, [i for i in isos if i not in have], len(have)
 
@@ -895,8 +860,7 @@ def conflict_chart(isos, a, b, limit=None):
         rows = rows[:limit]
         c = c[c["row"].isin(rows)]
     colour = alt.Color("kind:N", scale=alt.Scale(domain=list(CONFLICT_COLOURS), range=list(CONFLICT_COLOURS.values())), legend=None)
-    tt = [alt.Tooltip("name:N", title="Conflict"), alt.Tooltip("Country:N"), alt.Tooltip("sides:N", title="Sides"),
-          alt.Tooltip("Type:N"), alt.Tooltip("Years:N"), alt.Tooltip("Intensity:N")]
+    tt = [alt.Tooltip("Country:N"), alt.Tooltip("Years:N"), alt.Tooltip("Intensity:N")]
     chart, h = range_rows(c, rows, a, b, colour, tt)
     return chart, none, h, n_with
 
@@ -1311,21 +1275,19 @@ def body():
 
     # ---- snapshot of the year
     now = panel[panel["iso3"].isin(isos) & (panel["year"] == y)].set_index("iso3")
-    act = active_conflicts(isos, y)
     with st.container(border=True):
         st.markdown(f"**Snapshot of {y}**")
         if single:
             iso = sel[0]
             if iso in now.index and pd.notna(now.loc[iso, "democracy_index"]):
                 r = now.loc[iso]
-                names_now = act.get(iso, [])
                 top = main_supplier(iso, y)
                 m = st.columns(4)
                 quiet = dict(delta_color="off", delta_arrow="off", border=False)
                 m[0].metric("Democracy index", f"{r['democracy_index']:.2f}", str(r["regime_label"]).capitalize(), **quiet,
                             help="V-Dem electoral democracy index, 0 to 1, and the regime type of that year.")
                 m[1].metric("Armed conflict", CONFLICT[int(r["max_intensity"])].replace("No armed conflict", "None"),
-                            (f"{len(names_now)} active: " + ", ".join(names_now[:2]) + (" …" if len(names_now) > 2 else "")) if names_now else "UCDP, 25+ battle deaths",
+                            f"{int(r['n_conflicts'])} active (UCDP)" if r["n_conflicts"] > 0 else "UCDP, 25+ battle deaths",
                             **quiet)
                 m[2].metric(f"Arms imports {y}", fmt_tiv(r["arms_imports_tiv"]), f"Mostly from {top}" if top else "No deliveries", **quiet)
                 m[3].metric(f"Arms received {max(Y0, y - 9)}–{y}", fmt_tiv(r["arms_10"]), "10-year total, as in the scatter", **quiet)
@@ -1336,7 +1298,7 @@ def body():
             snap["Regime"] = now["regime_label"].str.capitalize()
             snap["Democracy index"] = now["democracy_index"]
             snap["Armed conflict"] = [
-                (CONFLICT[int(now.loc[i, "max_intensity"])] + (": " + ", ".join(act[i][:3]) + (" …" if len(act[i]) > 3 else "") if act.get(i) else ""))
+                (CONFLICT[int(now.loc[i, "max_intensity"])] + (f" ({int(now.loc[i, 'n_conflicts'])} active)" if now.loc[i, "n_conflicts"] > 0 else ""))
                 if i in now.index and pd.notna(now.loc[i, "max_intensity"]) else None for i in isos]
             snap["Arms imports"] = now["arms_imports_tiv"].round(0)
             snap["10 years"] = now["arms_10"].round(0)
@@ -1454,8 +1416,7 @@ def body():
             with h_l:
                 card_head("Armed conflicts", "UCDP, 25+ battle deaths a year",
                           help="Light bars: war (1,000+ battle deaths a year); dark bars: minor conflict (25–999). One row "
-                               "per conflict, named after the other side; right: its conflict years in this period. Hover "
-                               "a bar for the sides and type.")
+                               "per country; right: its conflict years in this period. Hover a bar for its years.")
             if chart is None:
                 st.info(f"No armed conflict with 25 or more battle deaths in {a}–{b}"
                         + ("." if single else f" in any of the {len(isos)} countries."), icon=":material/info:")

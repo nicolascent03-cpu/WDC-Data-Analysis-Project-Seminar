@@ -11,6 +11,17 @@ the Streamlit app.
 
 ---
 
+## 2026-12-03 · Tasks 3, 5, 6 and 7 dropped: their features removed
+
+**What changed:** we will not do tasks 3, 5, 6 and 7 of notebook 09, so the features that needed them are gone from the website (no longer waiting for a table):
+- **World map, Arms flows:** the suppliers' river, the delivered and transfers charts, the main-supplier tint (also in the chord ring's cards) and the "Largest suppliers" list. The side panel now lists the year's 10 largest deliveries, straight from `sipri_flows.csv`. The imports chart (task 2) stays.
+- **World map, Regimes:** the exporter chart.
+- **Findings, question 3:** the "Who supplied the arms, 1950 to 2025" chart.
+- **Countries & compare:** conflict names and sides. One row per country with its conflict years (task 8); the snapshot shows how many conflicts were active (`n_conflicts` of the panel).
+- **Slide 13:** the effect for years 6–9 now reads −0.018 to −0.024, as on the website (`ADC_presentation_learned38.pptx`).
+
+**Why:** "We wont do task 3 5 6 7"
+
 ## 2026-12-03 · The website only shows our own tables (notebook 09)
 
 **What changed:** the app no longer computes yearly numbers itself. It reads the tables of notebook 09, and a feature whose table does not exist yet is left out until it does.

@@ -1,7 +1,7 @@
 """Findings: the regression results of notebook 08, or placeholder numbers (data/demo/) until they exist.
 
 Same content as the Findings page of trash/app/site/adc.html: (a) the event study, (b) the A1 models over k, (c) the forest
-plots of the B, C and D models, (d) the democracy of the arms suppliers over time, and the limits. All charts are Altair
+plots of the B, C and D models, and the limits. All charts are Altair
 (Vega-Lite): hover a year, a horizon or a row for its numbers; every chart has Streamlit's full-screen button.
 """
 
@@ -257,43 +257,6 @@ def forest(rows):
     return finish(chart, RH * len(d) + 30)  # the height includes the axis and the padding
 
 
-def sup_chart():
-    s = nr.supplier_series(nr._mtime("web_supplier_dem_regime"))
-    long = s.melt(id_vars="year", value_vars=["dem", "aut", "all"], var_name="key", value_name="v").dropna()
-    names = {"all": "All recipients", "dem": "Democratic recipients", "aut": "Autocratic recipients"}
-    long["Series"] = long["key"].map(names)
-    xsc = alt.Scale(domain=[1949.5, 2025.5], nice=False, zero=False)
-    x = alt.X("year:Q", scale=xsc, title=None,
-              axis=alt.Axis(values=list(range(1950, 2030, 10)), format="d", grid=False))
-    ys = alt.Scale(domain=[0, 1], nice=False)
-    lines = alt.Chart(long).mark_line(strokeJoin="round").encode(
-        x=x, y=alt.Y("v:Q", scale=ys, title="Supplier democracy, 0 to 1",
-                     axis=alt.Axis(values=[0, .5, 1], grid=True, labelExpr="format(datum.value, '~g')")),
-        color=alt.Color("Series:N", legend=None, scale=alt.Scale(domain=list(names.values()),
-                                                                 range=[nr.INK, nr.REG_COLS[3], nr.REG_COLS[0]])),
-        strokeWidth=alt.condition("datum.key == 'all'", alt.value(2.4), alt.value(1.5)),
-        opacity=alt.condition("datum.key == 'all'", alt.value(1), alt.value(.6)),
-        detail="key:N", order=alt.Order("key:N"))
-    cw = pd.DataFrame({"x": [1991.5]})
-    rule = alt.Chart(cw).mark_rule(color=nr.INK2, strokeDash=[4, 4]).encode(x=alt.X("x:Q", scale=xsc), y=alt.value(-8),
-                                                                          y2=alt.value("height"))
-    lab = alt.Chart(cw).mark_text(text="1991: end of the Cold War", align="left", baseline="bottom", dx=5, dy=-10,
-                                  color=nr.INK2, fontSize=8.4).encode(x=alt.X("x:Q", scale=xsc), y=alt.value(0))
-    f2 = lambda v: "–" if pd.isna(v) else f"{v:.2f}"
-    n0 = lambda v: 0 if pd.isna(v) else int(v)
-    tips = pd.DataFrame({"year": s["year"], "x0": s["year"] - .5, "x1": s["year"] + .5,
-                         "a": [f"{f2(v)} ({n0(n)} countries)" for v, n in zip(s["all"], s["n"])],
-                         "d": [f"{f2(v)} ({n0(n)})" for v, n in zip(s["dem"], s["nd"])],
-                         "u": [f"{f2(v)} ({n0(n)})" for v, n in zip(s["aut"], s["na"])]})
-    hit = hover_columns(tips, "x0", "x1", [alt.Tooltip("year:Q", title="Year", format="d"),
-                                           alt.Tooltip("a:N", title="All recipients"),
-                                           alt.Tooltip("d:N", title="Democratic recipients"),
-                                           alt.Tooltip("u:N", title="Autocratic recipients")])
-    return finish(alt.layer(lines, rule, lab, hit).properties(padding={"left": 4, "right": 8, "top": 24, "bottom": 4}), 200)
-
-
-
-
 # ------------------------------------------------------------------ the numbers of the three answers
 # Taken from the result files, so they follow notebook 08 when it is run again.
 def es_window(t0=6, t1=9):
@@ -472,16 +435,13 @@ def q3_card():
     allr = res[res["coef"].notna() & res["model"].notna()] if res is not None else pd.DataFrame()
     with st.container(border=True):
         heading("3 · Does it matter who supplied the arms?", res_src,
-                help="The regression (dot: estimate; line: 95% interval). With notebook 09, task 5, a chart beside it "
-                     "shows how democratic the suppliers were each year, weighted by TIV.")
+                help="The regression (dot: estimate; line: 95% interval).")
         rows = allr[allr["model"].str.contains(r"^C\d*_")] if not allr.empty else allr
         c3 = term("C3_k5", "onset:sup_dem_pre5")
         if c3 is not None:
             takeaway("No clear difference between arms from democracies and arms from autocracies."
                      if not clear(c3) else "Arms from democracies go with a different change.")
-        series = nr.supplier_series(nr._mtime("web_supplier_dem_regime"))
-        # the chart of supplier democracy needs notebook 09, task 5; without it the regression takes the full width
-        left, right = st.columns(2, gap="large") if series is not None else (st.container(), None)
+        left = st.container()
         with left:
             if rows.empty:
                 st.info("Not available yet: the supplier regression of notebook 08 has not been run.",
@@ -491,13 +451,6 @@ def q3_card():
                             help=dict((t, d) for _, t, d in nr.FOREST).get("Who supplied the arms (C)"))
                 st.altair_chart(forest(rows), key="fd_forest_C", width="stretch",
                                 alt="Supplier democracy before onset and the change in democracy after it, with 95% intervals")
-        if right is not None:
-            with right:
-                st.markdown("**Who supplied the arms, 1950 to 2025**")
-                st.markdown(legend_line([("All recipients", nr.INK, "━"), ("Democratic recipients", nr.REG_COLS[3], "━"),
-                                         ("Autocratic recipients", nr.REG_COLS[0], "━")]))
-                st.altair_chart(sup_chart(), key="fd_sup", width="stretch",
-                                alt="Mean democracy of arms suppliers per year, 1950 to 2025")
         c3_10 = term("C3_k10", "onset:sup_dem_pre5")
         # the numbers from reg_results.csv, so they always match the card above
         note = None

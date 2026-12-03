@@ -35,7 +35,7 @@ The final website is a native Streamlit app: `app/native_app.py`, with its pages
 
 Live version: *add the Streamlit Cloud link after deploying (branch `main`, main file `app/native_app.py`).*
 
-Earlier versions, kept for reference and not part of the final app: the HTML website (`app/adc_app.py`, `app/site/`) and the first Streamlit app (`app/streamlit_app.py` with `app/panels_*.py`).
+Earlier versions, kept for reference and not part of the final app: the HTML website and its JSON data (moved to `trash/`, see `trash/README.md`) and the first Streamlit app (`app/streamlit_app.py` with `app/panels_*.py`).
 
 ## Who did what
 

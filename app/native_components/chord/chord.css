@@ -1,4 +1,4 @@
-/* Chord ring and country card. Dark only, same tokens as the HTML version (app/site/adc.html). */
+/* Chord ring and country card. Dark only, same tokens as the HTML version (trash/app/site/adc.html). */
 .chr-root {
   --ink: #f0efec; --ink2: #c3c2b7; --muted: #959086; --line: #2c2c2a; --s-oth: #45423d;
   position: relative; width: 100%; overflow: hidden; color: var(--ink2);

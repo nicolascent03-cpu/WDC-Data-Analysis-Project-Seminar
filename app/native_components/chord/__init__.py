@@ -1,6 +1,6 @@
 """Chord ring of the arms flows of one year, with a country card (custom component, st.components.v2).
 
-Same picture as chordView() in app/site/flows.js and flowCard() in app/site/adc.html: suppliers on the left half
+Same picture as chordView() in trash/app/site/flows.js and flowCard() in trash/app/site/adc.html: suppliers on the left half
 in fixed slots (the top 6 suppliers over the whole period plus "Other suppliers"), the year's top 8 recipients plus
 "Other recipients" on the right half, arcs and ribbons linear in the share of the year's TIV. Python computes all
 numbers (data.py); chord.js only draws them, tweens between years and shows a country card on hover or when pinned.

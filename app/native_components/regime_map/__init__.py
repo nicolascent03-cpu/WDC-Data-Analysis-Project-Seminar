@@ -1,6 +1,6 @@
 """World map of regime types with striped armed conflicts (custom component, st.components.v2).
 
-Same map as buildMap()/updateReg() in app/site/adc.html: our Equal Earth country shapes (app/site/mapdata.json),
+Same map as buildMap()/updateReg() in trash/app/site/adc.html: our Equal Earth country shapes (app/site/mapdata.json),
 filled by regime type for the year; countries with an active armed conflict get diagonal stripes (denser and
 brighter for war). Small states get a larger invisible hover circle. A click sends the country back to Python.
 

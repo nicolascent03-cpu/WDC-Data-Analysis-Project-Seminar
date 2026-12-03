@@ -1,7 +1,7 @@
 """Data and chart helpers for the native Start, Findings and About pages.
 
 Regression results come from notebook 08 (data/clean/reg_*.csv). Until a file exists there, the placeholder
-version from data/demo/ is used, exactly as in app/site_page.py (whose reg_path() this module reuses).
+version from data/demo/ is used (reg_path below).
 """
 
 import json
@@ -11,10 +11,20 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-import site_page
 
 ROOT = Path(__file__).resolve().parent.parent
 CLEAN = ROOT / "data" / "clean"
+DEMO = ROOT / "data" / "demo"
+REG_FILES = ["reg_eventstudy", "reg_results", "reg_suppliers"]
+
+
+def reg_path(name):
+    """The real file from notebook 08 if it exists, else the placeholder, else None."""
+    for folder in (CLEAN, DEMO):
+        path = folder / (name + ".csv")
+        if path.exists():
+            return path
+    return None
 
 # Colours, as on the World map page
 BG = "rgba(0,0,0,0)"
@@ -26,7 +36,7 @@ REG_COLS = ["#e66767", "#874239", "#2f5784", "#6da7ec"]
 PLACEHOLDER_TEXT = ("These are not real results. They show how the regression results of notebook 08 will appear; "
                     "the page switches to the real numbers as soon as they exist.")
 
-# Plain-English names of the model terms (TERM_LAB in app/site/adc.html)
+# Plain-English names of the model terms (TERM_LAB in trash/app/site/adc.html)
 TERM_LAB = {
     "onset:war_onset": "War instead of minor conflict", "onset:intrastate": "Conflict inside one country",
     "onset:post1991": "After the Cold War", "onset:democracy_t1": "Democracy just before the conflict",
@@ -35,7 +45,7 @@ TERM_LAB = {
     "onset": "Conflict onset", "onset:arms_z": "Onset × arms imports (per sd)",
 }
 
-# Forest-plot groups (FOREST in app/site/adc.html): model-name prefix regex, title, description
+# Forest-plot groups (FOREST in trash/app/site/adc.html): model-name prefix regex, title, description
 FOREST = [
     (r"^B_", "Kind of conflict (B)",
      "Extra change in the democracy index 5 years after onset for these cases, compared with the others."),
@@ -51,16 +61,16 @@ ES_COL = {"all": ACCENT}
 
 
 def _mtime(name):
-    path = site_page.reg_path(name)
+    path = reg_path(name)
     return None if path is None else (str(path), path.stat().st_mtime)
 
 
 @st.cache_data(max_entries=8)
 def _read(name, key):
-    path = site_page.reg_path(name)
+    path = reg_path(name)
     if path is None:
         return None, "none"
-    return pd.read_csv(path), ("real" if path.parent == site_page.CLEAN else "demo")
+    return pd.read_csv(path), ("real" if path.parent == CLEAN else "demo")
 
 
 def load(name):
@@ -69,7 +79,7 @@ def load(name):
 
 
 def any_placeholder():
-    return any(load(n)[1] == "demo" for n in site_page.REG_FILES)
+    return any(load(n)[1] == "demo" for n in REG_FILES)
 
 
 @st.cache_data

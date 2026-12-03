@@ -223,7 +223,7 @@ def main_suppliers(y):
 DEMO = ROOT / "data" / "demo"
 COMPARE_COLOURS = ["#3987e5", "#e66767", "#199e70", "#c98500", "#9085e9", "#d95926", "#2bb5c0", "#e07ab0", "#a3b54a", "#b98a68"]
 
-# Preset country groups, same names and members as GROUPS in app/site/adc.html (category, name, members)
+# Preset country groups, same names and members as GROUPS in trash/app/site/adc.html (category, name, members)
 GROUPS = [
     ("Blocs and alliances", "Former Soviet Union", "RUS UKR BLR MDA EST LVA LTU GEO ARM AZE KAZ KGZ TJK TKM UZB"),
     ("Blocs and alliances", "Warsaw Pact (1955 members)", "RUS POL DDR CZE HUN ROU BGR ALB"),

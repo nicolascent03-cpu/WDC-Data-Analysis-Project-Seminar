@@ -1,5 +1,5 @@
 // Chord ring of one year's arms flows plus a country card (Streamlit custom component v2).
-// Port of chordView() in app/site/flows.js and flowCard() in app/site/adc.html. Python sends every number
+// Port of chordView() in trash/app/site/flows.js and flowCard() in trash/app/site/adc.html. Python sends every number
 // (data.ring, data.cards); this file only lays out the ring in real pixels, tweens between years, highlights on
 // hover and swaps the ring for a country card while a country node is hovered or a card is pinned.
 // Events back: setTriggerValue("pin", cardKey) on a click on a country node, setTriggerValue("close", true) on ×.

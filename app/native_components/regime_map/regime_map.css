@@ -1,4 +1,4 @@
-/* Regimes map. Dark only, same tokens as the HTML version (app/site/adc.html). */
+/* Regimes map. Dark only, same tokens as the HTML version (trash/app/site/adc.html). */
 .rm-root {
   --ink: #f0efec; --ink2: #c3c2b7; --muted: #959086; --surface: #1a1a19; --nodata: #2a2a28; --hatch: #f0efec;
   position: relative; width: 100%; color: var(--ink2);

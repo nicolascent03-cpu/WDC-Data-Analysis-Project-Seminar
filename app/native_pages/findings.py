@@ -1,6 +1,6 @@
 """Findings: the regression results of notebook 08, or placeholder numbers (data/demo/) until they exist.
 
-Same content as the Findings page of app/site/adc.html: (a) the event study, (b) the A1 models over k, (c) the forest
+Same content as the Findings page of trash/app/site/adc.html: (a) the event study, (b) the A1 models over k, (c) the forest
 plots of the B, C and D models, (d) the democracy of the arms suppliers over time, and the limits. All charts are Altair
 (Vega-Lite): hover a year, a horizon or a row for its numbers; every chart has Streamlit's full-screen button.
 """
@@ -45,7 +45,7 @@ def legend_line(items):
 
 
 def nice(lo, hi, n):
-    """niceTicks of app/site/adc.html: a round step for [lo, hi] with about n intervals, 0 always among the ticks."""
+    """niceTicks of trash/app/site/adc.html: a round step for [lo, hi] with about n intervals, 0 always among the ticks."""
     if not hi > lo:
         m = abs(lo) or .01
         lo, hi = lo - m, hi + m

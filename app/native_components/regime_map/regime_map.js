@@ -1,4 +1,4 @@
-// Regimes world map (Streamlit custom component v2). Port of buildMap()/updateReg()/regTip() in app/site/adc.html.
+// Regimes world map (Streamlit custom component v2). Port of buildMap()/updateReg()/regTip() in trash/app/site/adc.html.
 // The shapes are built once per instance; a new year only changes fills (CSS transition) and the class of each
 // country's stripe overlay (opacity transition), so Play never redraws the map and nothing flickers.
 // Event back: setTriggerValue("select", iso3) on a click on a country.

@@ -1,6 +1,6 @@
 """Start page: the hero with its three entry points, a preview map of the latest year and the three ways to explore.
 
-Same content as the Start page of app/site/adc.html. The preview map is an Altair geoshape map (Equal Earth, as the
+Same content as the Start page of trash/app/site/adc.html. The preview map is an Altair geoshape map (Equal Earth, as the
 HTML version); a click on a country opens the World map at that year with the country's card.
 """
 
@@ -11,7 +11,7 @@ import native_data as nd
 import native_results as nr
 
 WORLD_MAP, COMPARE, FINDINGS = "native_pages/world_map.py", "native_pages/compare.py", "native_pages/findings.py"
-# Shortcut groups, as START_GROUPS in app/site/adc.html
+# Shortcut groups, as START_GROUPS in trash/app/site/adc.html
 START_GROUPS = ["Former Soviet Union", "European Union (27)", "Latin America", "North America",
                 "Middle East and North Africa", "G7"]
 NO_DATA, NODATA_COL = "No V-Dem data", "#2a2a28"

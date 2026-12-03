@@ -1,6 +1,6 @@
 """World map: regimes, arms flows and arms build-up from 1950 to 2025, with Play through the years.
 
-Same content as the World map page of app/site/adc.html. The three modes draw one and the same keyed Altair map (our Equal
+Same content as the World map page of trash/app/site/adc.html. The three modes draw one and the same keyed Altair map (our Equal
 Earth shapes in the pixel space of app/site/mapdata.json, same size, colours and legend box); a mode only changes what
 is drawn on it (striped conflicts, delivery lines, bubbles). The year changes only named datasets, so Vega redraws the
 map in place and Play does not flicker. The chord ring of Arms flows is the custom component of
@@ -686,7 +686,7 @@ def buildup_points(y):
     p = pd.DataFrame({"v": v[v > 0]}).join(PX[["x", "y"]], how="inner")
     r = reg.reindex(p.index)
     vmax = float(roll.values.max())
-    r_map = 1.5 + W_PX / 24 * np.sqrt(p["v"] / vmax)  # radius in map pixels, as BUB.radius in app/site/adc.html
+    r_map = 1.5 + W_PX / 24 * np.sqrt(p["v"] / vmax)  # radius in map pixels, as BUB.radius in trash/app/site/adc.html
     d = 2 * r_map * MAP_H / H_PX                       # diameter on a map MAP_H px tall (for the labels below)
     p["r_map"] = r_map.round(2)                        # the drawn area follows the map's real size (see buildup_map)
     p["hx"], p["hy"] = p["x"], p["y"]                  # home: the country's point; x/y may drift to avoid overlaps
@@ -705,7 +705,7 @@ def buildup_points(y):
 
 def relax(xy, r, drift=16.0, rounds=60):
     """Push overlapping bubbles apart (bigger ones move less), at most `drift` map pixels from home, as BUB.relax of
-    app/site/adc.html (which does it step by step during the animation; here it is done once per year)."""
+    trash/app/site/adc.html (which does it step by step during the animation; here it is done once per year)."""
     home, xy = xy.copy(), xy.copy()
     if len(xy) < 2:
         return xy
@@ -928,7 +928,7 @@ def river_data(series, unit):
 def river_labels(long, share, ph):
     """Where to write each band's name: its thickest year (kept clear of the ends), the middle of the band, only if the
     band is at least 12 px thick there and the label does not collide with one already placed (the labels of stackView in
-    app/site/flows.js). About 8.5 px per year (the river is about 640 px wide beside the side panel)."""
+    trash/app/site/flows.js). About 8.5 px per year (the river is about 640 px wide beside the side panel)."""
     field = "share" if share else "value"
     wide = long.pivot(index="year", columns="series", values=field)
     order = long.drop_duplicates("series").sort_values("k")["series"].tolist()
@@ -1449,7 +1449,7 @@ def draw_map_card():
 
 
 def numbers(y):
-    """The table behind the map of the year, per mode (ovTable and the flows table in app/site/adc.html)."""
+    """The table behind the map of the year, per mode (ovTable and the flows table in trash/app/site/adc.html)."""
     if mode == "Arms flows":
         f = year_flows(y)
         if f.empty:

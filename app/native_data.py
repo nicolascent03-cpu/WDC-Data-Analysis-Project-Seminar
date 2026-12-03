@@ -1,8 +1,7 @@
 """Data for the native Streamlit version of the ADC website (no custom HTML).
 
-Everything is read from data/clean/ (our own pipeline) plus the Equal Earth country shapes in
-app/site/mapdata.json, which only serve to give every country one point (longitude, latitude) for
-drawing arms flows as lines.
+Every number is read from data/clean/ (our own pipeline). The only other file is app/site/mapdata.json: the
+country borders (Natural Earth, Equal Earth projection) that the maps are drawn with. It holds shapes, no data.
 """
 
 import hashlib
@@ -116,19 +115,11 @@ def country_geojson():
 
 @st.cache_data
 def load_flows():
-    """Deliveries per year with EVERY supplier: supplier (SIPRI name and iso3), recipient iso3, TIV.
-
-    The clean sipri_suppliers.csv from notebook 04 keeps only each recipient's top 3 suppliers plus "Other".
-    The full lists per recipient and year are in app/site/data.json (the same data the HTML version shows),
-    so the website uses those. Once notebook 08 writes a full supplier table to data/clean/, switch to it."""
-    data = json.loads((ROOT / "app" / "site" / "data.json").read_text(encoding="utf8"))
-    rows = [(iso, s["s"], int(y), float(v)) for iso, sups in data["suppliers"].items() for s in sups for y, v in s["y"]]
-    sup = pd.DataFrame(rows, columns=["recipient_iso3", "supplier", "year", "tiv"])
-    cw = pd.read_csv(CLEAN / "crosswalk_sipri.csv")
-    name_iso = dict(zip(cw["recipient"], cw["iso3"]))
-    name_iso.update(SUPPLIER_ISO)
-    sup["supplier_iso3"] = sup["supplier"].map(name_iso)
-    return sup
+    """Deliveries per year with every supplier: recipient iso3, supplier (SIPRI name and iso3), year, TIV.
+    From data/clean/sipri_flows.csv, written by notebook 08 (Part C) from the SIPRI trade register with the same
+    cleaning as notebook 04, so its totals match the panel's arms imports."""
+    f = pd.read_csv(CLEAN / "sipri_flows.csv")
+    return f.rename(columns={"iso3": "recipient_iso3"})[["recipient_iso3", "supplier", "year", "tiv", "supplier_iso3"]]
 
 
 def supplier_colour(name):

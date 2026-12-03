@@ -182,20 +182,33 @@ DASH = {iso: "solid" if k < len(nd.COMPARE_COLOURS) else "dot" for k, iso in enu
 # ------------------------------------------------------------------ data helpers
 @st.cache_data
 def load_conflicts():
-    """Every UCDP conflict per country with its name and its periods (D.conflicts in app/site/data.json).
-    Name as in the HTML version: interstate conflicts name the other side ("vs. Somalia"), others side B."""
-    data = json.loads((nd.ROOT / "app" / "site" / "data.json").read_text(encoding="utf8"))["conflicts"]
+    """Every UCDP conflict per country with its name and its periods (runs of years with the same intensity and type),
+    from data/clean/ucdp_conflicts.csv (notebook 09, task 6). Named as in the HTML version: interstate conflicts name
+    the other side ("vs. Somalia"), others side B. Until that file exists, the conflict years of panel.csv, one unnamed
+    row per country (id -1)."""
+    cols = ["iso3", "id", "name", "sides", "territory", "start", "end", "intensity", "type"]
+    path = nd.CLEAN / "ucdp_conflicts.csv"
+    if not path.exists():
+        r = nd.conflict_runs()
+        return pd.DataFrame({"iso3": r["iso3"], "id": -1, "name": "Armed conflict", "sides": "", "territory": "",
+                             "start": r["start"], "end": r["end"], "intensity": r["intensity"], "type": ""})[cols]
+    c = pd.read_csv(path).sort_values(["iso3", "conflict_id", "year"])
+    c["territory_name"] = c["territory_name"].fillna("")
     names = panel.drop_duplicates("iso3").set_index("iso3")["country_name"].to_dict()
     rows = []
-    for iso, lst in data.items():
-        for c in lst:
-            sa, sb = c["a"].replace("Government of ", ""), c["b"].replace("Government of ", "")
-            inter = any(p[3] == 2 for p in c["p"])
-            is_b = sb.split(" (")[0] == names.get(iso)  # this country is side B (e.g. Russia vs. Ukraine on Ukraine's page)
-            name = "vs. " + (sa if is_b else sb) if inter else sb
-            for s, e, inten, typ in c["p"]:
-                rows.append((iso, c["id"], name, f"{c['a']} vs. {c['b']}", c["t"], s, e, inten, UCDP_TYPE.get(typ, "")))
-    return pd.DataFrame(rows, columns=["iso3", "id", "name", "sides", "territory", "start", "end", "intensity", "type"])
+    for (iso, cid), g in c.groupby(["iso3", "conflict_id"]):
+        side_a, side_b = g["side_a"].iloc[-1], g["side_b"].iloc[-1]
+        sa, sb = side_a.replace("Government of ", ""), side_b.replace("Government of ", "")
+        inter = (g["type_of_conflict"] == 2).any()
+        is_b = sb.split(" (")[0] == names.get(iso)  # this country is side B (e.g. Russia vs. Ukraine on Ukraine's page)
+        name = "vs. " + (sa if is_b else sb) if inter else sb
+        new = ((g["year"].diff() != 1) | (g["intensity_level"] != g["intensity_level"].shift())
+               | (g["type_of_conflict"] != g["type_of_conflict"].shift()))
+        for _, run in g.groupby(new.cumsum()):
+            rows.append((iso, cid, name, f"{side_a} vs. {side_b}", run["territory_name"].iloc[-1], int(run["year"].min()),
+                         int(run["year"].max()), int(run["intensity_level"].iloc[0]),
+                         UCDP_TYPE.get(int(run["type_of_conflict"].iloc[0]), "")))
+    return pd.DataFrame(rows, columns=cols)
 
 
 @st.cache_data
@@ -836,7 +849,8 @@ def conflict_data(isos, a, b):
     c["x0"], c["x1"] = c["s"] - .5, c["e"] + .5
     c["kind"] = c["intensity"].map({2: "War", 1: "Minor conflict"})
     c["Country"] = c["iso3"].map(NAMES)
-    c["Type"] = c["type"] + np.where(c["territory"] != "", " · territory: " + c["territory"], " · over government")
+    c["Type"] = np.where(c["id"] < 0, "Armed conflict (no names yet: notebook 09, task 6)",
+                         c["type"] + np.where(c["territory"] != "", " · territory: " + c["territory"], " · over government"))
     c["Years"] = c["start"].astype(str) + np.where(c["end"] > c["start"], "–" + c["end"].astype(str), "")
     c["Intensity"] = np.where(c["intensity"] == 2, "War, 1000+ battle deaths a year", "Minor, 25–999 battle deaths a year")
     rows = list(dict.fromkeys(c["row"]))

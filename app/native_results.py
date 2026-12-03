@@ -15,7 +15,6 @@ import site_page
 
 ROOT = Path(__file__).resolve().parent.parent
 CLEAN = ROOT / "data" / "clean"
-SITE_DATA = ROOT / "app" / "site" / "data.json"
 
 # Colours, as on the World map page
 BG = "rgba(0,0,0,0)"

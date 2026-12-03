@@ -11,6 +11,15 @@ the Streamlit app.
 
 ---
 
+## 2026-12-03 · The website reads only our data (no more data.json)
+
+**What changed:** the app no longer reads `app/site/data.json` for any number.
+- **Arms deliveries** (World map, Countries & compare) come from `data/clean/sipri_flows.csv` (notebook 08, Part C).
+- **Conflict names and periods** (Countries & compare) come from `data/clean/ucdp_conflicts.csv` (notebook 09, task 6). Until that file exists, the card shows our conflict years from the panel as "Armed conflict", without names.
+- `app/site/mapdata.json` stays, but only for the country border shapes of the map.
+
+**Why:** "we arent allowed to have those jsons do the work"
+
 ## 2026-12-03 · Guide for the website tables (notebook 09)
 
 **What changed:** a new guided notebook, `notebooks/09_website_tables.ipynb`. It has 8 tasks, each with hints, an empty code cell and a checkpoint, to program the tables the website computed on its own:

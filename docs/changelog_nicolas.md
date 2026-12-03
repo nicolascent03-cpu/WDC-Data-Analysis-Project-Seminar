@@ -11,6 +11,16 @@ the Streamlit app.
 
 ---
 
+## 2026-12-03 · Guide for the website tables (notebook 09)
+
+**What changed:** a new guided notebook, `notebooks/09_website_tables.ipynb`. It has 8 tasks, each with hints, an empty code cell and a checkpoint, to program the tables the website computed on its own:
+- regime counts, world imports with the largest importer, exports and the year's totals;
+- the arms build-up by regime, supplier democracy by the recipient's regime;
+- every conflict per country and year (names, sides, types);
+- each country's main supplier of the last 5 years, runs of conflict years.
+
+**Why:** the website should only show our research. An audit found that the website read its arms flows and conflict details from `app/site/data.json`, a file built for the old HTML site that does not match our pipeline (it counted Czechoslovakia for Czechia), and computed some tables itself. "create a new guidebook that covers all besides 9" (9 was a pooled estimate for years 6 to 9 in notebook 08).
+
 ## 2026-11-30 · Year line, full-size map, menu order, review fixes
 
 **Review fixes (from a review of the slides, app and repo):**

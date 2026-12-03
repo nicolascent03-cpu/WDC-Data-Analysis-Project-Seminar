@@ -20,6 +20,13 @@ import streamlit as st
 
 import native_data as nd
 
+# Streamlit forgets a widget's value when its page is not shown, so the World map and Countries & compare came back
+# with their default settings after a visit to another page. Saving the value again on every run keeps it.
+for _key in ("wm_mode", "wm_speed", "wm_topn", "wm_highlight", "wm_card_iso", "wm_stripes", "countries", "cc_speed",
+             "cc_same_scale", "cc_full_scale", "cc_follow", "cc_all_conf", "cc_sup_country", "cc_all_sup"):
+    if _key in st.session_state:
+        st.session_state[_key] = st.session_state[_key]
+
 # Altair stops at 5,000 rows per chart by default; comparing many countries (all 182: 76 years each) goes past that
 alt.data_transformers.disable_max_rows()
 

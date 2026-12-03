@@ -93,8 +93,8 @@ def event_rows(es, group):
     g = es[(es["group"] == group) & es["coef"].notna()].copy()
     if g.empty:
         return g
-    g["ref"] = False
-    if not (g["t"] == -1).any():
+    g["ref"] = g["t"] == -1  # notebook 08 writes t = -1 as a row of zeros: it is the reference, not an estimate
+    if not g["ref"].any():
         g = pd.concat([g, pd.DataFrame([{"t": -1, "group": group, "coef": 0.0, "ci_low": 0.0, "ci_high": 0.0,
                                          "n": None, "ref": True}])], ignore_index=True)
     return g.sort_values("t").reset_index(drop=True)

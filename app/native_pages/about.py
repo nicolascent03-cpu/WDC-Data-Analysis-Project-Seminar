@@ -101,7 +101,8 @@ TERMS = [
      "country and year fixed effects; standard errors clustered by country. b1 (onset) = the change after an onset at "
      "average arms imports; b2 (onset:arms_z) = the difference per standard deviation more arms imports."),
     ("Event study", "Methods",
-     "Follows each country from 10 years before to 10 years after a conflict onset, compared with itself.",
+     "Follows each country from 10 years before to 10 years after a conflict onset, compared with countries that "
+     "had no conflict in the same years (clean controls).",
      "Notebook 08", "The years before should show no change if democracy was not already moving."),
     ("Fixed effects", "Methods",
      "Country fixed effects compare a country only with itself; year fixed effects remove what hit the whole world "
@@ -430,7 +431,8 @@ with t_gloss:
             hits = [t for t in TERMS if q in " ".join(t[0:1] + t[2:]).lower()]
             faq_hits = [f for f in FAQ if q in faq_text(f)]
             with st.container(horizontal=True, vertical_alignment="center"):
-                st.caption(f"{len(hits)} terms and {len(faq_hits)} questions match “{query}”.", width="content")
+                st.caption(f"{len(hits)} term{'' if len(hits) == 1 else 's'} and {len(faq_hits)} "
+                           f"question{'' if len(faq_hits) == 1 else 's'} match “{query}”.", width="content")
                 st.button("Clear search", icon=":material/close:", type="tertiary", on_click=look_up, args=("",))
             if not hits and not faq_hits:
                 st.info("Nothing matches. Try a shorter word.", icon=":material/search_off:")

@@ -11,6 +11,20 @@ the Streamlit app.
 
 ---
 
+## 2026-12-03 · Full test of the website (5 test agents) and the fixes
+
+**What changed:** five test runs went through every page, mode, year, country, group and button (several thousand runs, no crash found apart from the 182-country error fixed before). Fixed from what they found:
+- **Settings kept between pages:** World map mode, speed, deliveries drawn, highlight and card, and the Compare options no longer go back to their defaults after a visit to another page.
+- **Play from the last year** starts at 1950 again (it used to skip to 1951), on both pages.
+- **Labels:** the 10-year window never starts before 1950 ("1950–1955", not "1941–1950"); "1950" instead of "1950–1950"; "its only delivery" instead of "all 1 deliveries"; the flows note without a wrong "(the rest have no point on the map)"; "No conflict" instead of "None"; the note for big selections says "largest arms importers" when none are followed; "1 term / 1 question" in the glossary search.
+- **East Germany, South Vietnam, South Yemen:** their card in Arms build-up shows their own 10-year total (was 0).
+- **Places without V-Dem data** (Greenland, Western Sahara, …) show their name in the map tooltips instead of a code.
+- **Findings:** the reference year (t = −1) is shown as the reference again; clearer sentence for question 1.
+- **Glossary:** "Event study" now says it compares with countries without conflict (clean controls), as on Findings.
+- **Chord cards:** the import total is the sum of the suppliers listed (it came from panel.csv, which differs slightly from sipri_flows.csv in 232 country-years).
+
+**Why:** "now send 5 agents and check that everything works no error nowhere"
+
 ## 2026-12-03 · Tasks 3, 5, 6 and 7 dropped: their features removed
 
 **What changed:** we will not do tasks 3, 5, 6 and 7 of notebook 09, so the features that needed them are gone from the website (no longer waiting for a table):

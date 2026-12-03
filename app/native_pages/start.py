@@ -16,6 +16,7 @@ START_GROUPS = ["Former Soviet Union", "European Union (27)", "Latin America", "
                 "Middle East and North Africa", "G7"]
 NO_DATA, NODATA_COL = "No V-Dem data", "#2a2a28"
 
+
 ss = st.session_state
 
 
@@ -60,7 +61,7 @@ def preview_features(y):
         r = g["regime_type"].get(iso)
         has = r is not None and r == r
         row = g.loc[iso] if has else None
-        feats.append({**ft, "Country": names.get(iso, iso),
+        feats.append({**ft, "Country": names.get(iso, nd.NO_DATA_NAMES.get(iso, iso)),
                       "Regime": nr.REGIMES[int(r)] if has else NO_DATA,
                       "Index": f"{row['democracy_index']:.2f}" if has else "–",
                       "Conflict": ("Active armed conflict" if row["conflict_active"] else "No armed conflict") if has else "–"})

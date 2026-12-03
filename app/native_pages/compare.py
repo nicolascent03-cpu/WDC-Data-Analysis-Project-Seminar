@@ -88,7 +88,8 @@ def period_bounds():
 
 def clamp_year():
     p0, p1 = period_bounds()
-    ss["year"] = min(max(ss["year"], p0), p1)
+    # while playing, one year before the start is allowed: Play from the end sets it, and the next step shows p0
+    ss["year"] = min(max(ss["year"], p0 - 1 if ss.get("playing") else p0), p1)
 
 
 def year_picked(year):
@@ -103,7 +104,7 @@ def toggle_play():
     p0, p1 = period_bounds()
     ss["playing"] = not ss["playing"]
     if ss["playing"] and ss["year"] >= p1:
-        ss["year"] = p0
+        ss["year"] = p0 - 1  # the first Play step adds a year before it draws, so p0 is the first year shown
     ss["cc_full_rerun"] = True  # the Play timer of the page fragment is set on a full run
 
 
@@ -1286,11 +1287,11 @@ def body():
                 quiet = dict(delta_color="off", delta_arrow="off", border=False)
                 m[0].metric("Democracy index", f"{r['democracy_index']:.2f}", str(r["regime_label"]).capitalize(), **quiet,
                             help="V-Dem electoral democracy index, 0 to 1, and the regime type of that year.")
-                m[1].metric("Armed conflict", CONFLICT[int(r["max_intensity"])].replace("No armed conflict", "None"),
+                m[1].metric("Armed conflict", CONFLICT[int(r["max_intensity"])].replace("No armed conflict", "No conflict"),
                             f"{int(r['n_conflicts'])} active (UCDP)" if r["n_conflicts"] > 0 else "UCDP, 25+ battle deaths",
                             **quiet)
                 m[2].metric(f"Arms imports {y}", fmt_tiv(r["arms_imports_tiv"]), f"Mostly from {top}" if top else "No deliveries", **quiet)
-                m[3].metric(f"Arms received {max(Y0, y - 9)}–{y}", fmt_tiv(r["arms_10"]), "10-year total, as in the scatter", **quiet)
+                m[3].metric(f"Arms received {y}" if y == Y0 else f"Arms received {max(Y0, y - 9)}–{y}", fmt_tiv(r["arms_10"]), "10-year total, as in the scatter", **quiet)
             else:
                 st.caption(f"No V-Dem data for {NAMES[iso]} in {y}.")
         else:
@@ -1530,7 +1531,9 @@ def body():
         follow = scatter_card()
         rows_isos = isos if len(isos) <= ROWS_MAX else (follow or tuple(largest_importers(isos, a, b, 6)))
         rows_note = ("" if rows_isos == isos else
-                     f" Showing the {len(rows_isos)} followed countries of {len(isos)}; add more under Follow above.")
+                     (f" Showing the {len(rows_isos)} followed countries of {len(isos)}; add more under Follow above."
+                      if follow else f" Showing the {len(rows_isos)} largest arms importers of {len(isos)}; pick "
+                                     "countries under Follow above to show others."))
         loaded(.35, "democracy, conflict and arms per country")
         one_axis_card()
         supdem_card()

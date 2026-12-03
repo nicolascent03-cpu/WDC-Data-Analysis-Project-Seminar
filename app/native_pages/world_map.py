@@ -85,11 +85,16 @@ def clamp_year():
     ss["year"] = min(max(ss["year"], p0), p1)
 
 
+def window(y):
+    """The years of the 10-year build-up up to y, as text; the data start in 1950, so early windows are shorter."""
+    return str(y) if y == Y0 else f"{max(Y0, y - 9)}–{y}"
+
+
 def toggle_play():
     p0, p1 = period()
     ss["playing"] = not ss["playing"]
     if ss["playing"] and not p0 <= ss["year"] < p1:
-        ss["year"] = p0
+        ss["year"] = p0 - 1  # the first Play step adds a year before it draws, so p0 is the first year shown
     ss["_wm_full"] = True  # the fragment's timer is set on a full run
 
 
@@ -131,6 +136,8 @@ def open_in_compare(iso):
 
 ss.setdefault("wm_mode", "Regimes")
 ss.setdefault("wm_speed", "1×")
+ss.setdefault("wm_stripes", True)
+ss.setdefault("wm_topn", 25)
 if not ss["playing"]:
     clamp_year()
 mode = ss["wm_mode"] if ss.get("wm_mode") in MODES else "Regimes"
@@ -155,10 +162,10 @@ with st.sidebar:
         st.markdown("**Map options**")
     show_conflict, top_n, highlight = True, 25, None
     if mode == "Regimes":
-        show_conflict = st.toggle("Stripe countries with armed conflict", value=True, key="wm_stripes")
+        show_conflict = st.toggle("Stripe countries with armed conflict", key="wm_stripes")
     elif mode == "Arms flows":
         # how many of the year's deliveries the map draws: the largest 25 or 60, or all of them (top_n None)
-        drawn = st.segmented_control("Deliveries drawn on the map", [25, 60, "All"], default=25, key="wm_topn",
+        drawn = st.segmented_control("Deliveries drawn on the map", [25, 60, "All"], key="wm_topn",
                                      required=True, format_func=lambda k: k if k == "All" else f"Top {k}", width="stretch")
         top_n = None if drawn == "All" else (drawn or 25)
         # every supplier of 1950 to 2025 can be picked (type to search, e.g. Switzerland); "All suppliers" first
@@ -532,7 +539,7 @@ def regime_info(y):
     g = panel[panel["year"] == y].set_index("iso3")
     rows = {}
     for iso in dict.fromkeys(SHAPED + DOTS):
-        name = NAMES.get(iso, iso)
+        name = NAMES.get(iso, nd.NO_DATA_NAMES.get(iso, iso))
         r = g.loc[iso] if iso in g.index else None
         if r is None or pd.isna(r["regime_type"]):
             rows[iso] = [f"{name} · {y}", "No regime data", f"No V-Dem data for {y}", "", "", 0]
@@ -598,7 +605,7 @@ def flow_info(y):
     for iso in dict.fromkeys(SHAPED + DOTS):
         imp, exp = imports.get(iso, none), exports.get(iso, none)
         fill = NODATA if iso in RINGS else "#78746c"
-        rows[iso] = [f"{NAMES.get(iso, iso)} · {y}", fill,
+        rows[iso] = [f"{NAMES.get(iso, nd.NO_DATA_NAMES.get(iso, iso))} · {y}", fill,
                      f"{fmt(imp.sum())} million TIV" + (f" ({top3(imp)})" if imp.sum() else ""),
                      f"{fmt(exp.sum())} million TIV" + (f" ({top3(exp)})" if exp.sum() else "")]
     return pd.DataFrame.from_dict(rows, orient="index", columns=["Country", "fill", "Imports", "Exports"])
@@ -638,16 +645,19 @@ def arc_rows(y, top_n, highlight, n):
 def flows_badge(y, top_n, highlight):
     """The line under the Arms flows map: what is drawn, and how much of the year's TIV that is."""
     f = year_flows(y)
-    others = "all other deliveries" if top_n is None else f"the year's top {top_n} deliveries"
+    others = "all other deliveries" if top_n is None else f"the top {top_n} deliveries of other suppliers"
     if f.empty:
         return f"No deliveries in {y}"
     if highlight:
         h = f[f["supplier"] == highlight]
         if h.empty:
             return f"{highlight}: no deliveries in {y} · {others} dimmed"
-        return f"{highlight}: all {len(h)} deliveries of {y} ({fmt(h['tiv'].sum())} million TIV) · {others} dimmed"
+        what = "its only delivery" if len(h) == 1 else f"all {len(h)} deliveries"
+        return f"{highlight}: {what} of {y} ({fmt(h['tiv'].sum())} million TIV) · {others} dimmed"
     drawn = f[f["drawable"]].head(top_n)
     if top_n is None:
+        if len(drawn) == len(f):
+            return f"All {len(f):,} deliveries of {y} drawn"
         return (f"All deliveries drawn: {len(drawn):,} of {len(f):,} (the rest have no point on the map), "
                 f"{pct(drawn['tiv'].sum(), f['tiv'].sum())} of this year's million TIV")
     return f"Top {len(drawn)} of {len(f):,} deliveries shown ({pct(drawn['tiv'].sum(), f['tiv'].sum())} of this year's million TIV)"
@@ -777,7 +787,7 @@ def buildup_top(y, n):
                       "Regime": [REG_LABELS[int(reg[i])] if pd.notna(reg.get(i)) else "No regime data" for i in top.index],
                       "n": n})
     d["val"] = [fmt(x) for x in d["v"]]
-    d["Country"] = [f"{nm} · {y - 9}–{y}" for nm in d["name"]]
+    d["Country"] = [f"{nm} · {window(y)}" for nm in d["name"]]
     d["Received"] = [f"{fmt(x)} million TIV of major arms" for x in d["v"]]
     d["Regime in the year"] = [f"{r} in {y}" if r != "No regime data" else f"No V-Dem data in {y}" for r in d["Regime"]]
     d["vmax"] = float(top.max())
@@ -1150,7 +1160,7 @@ def country_card(iso, y):
     exp = f[(f["supplier_iso3"] == iso)].groupby("recipient_iso3")["tiv"].sum().sort_values(ascending=False)
     a, b = st.columns(2)
     if mode == "Arms build-up":
-        a.metric("Received in 10 years (million TIV)", fmt(nd.arms_rolling_hosted().loc[y].get(iso, 0)), help=f"Major arms received {y - 9}–{y}, in million TIV (SIPRI trend-indicator values)")
+        a.metric("Received in 10 years (million TIV)", fmt((nd.arms_rolling() if iso in nd.HISTORICAL else nd.arms_rolling_hosted()).loc[y].get(iso, 0)), help=f"Major arms received {window(y)}, in million TIV (SIPRI trend-indicator values)")
         b.metric(f"Imports {y} (million TIV)", fmt(imp_total), help="Major arms received in the year, in million TIV (SIPRI trend-indicator values)")
     else:
         a.metric(f"Imports {y} (million TIV)", fmt(imp_total), help="Major arms received in the year, in million TIV (SIPRI trend-indicator values)")
@@ -1258,7 +1268,7 @@ def draw_map_card():
         badge = flows_badge(y, top_n, highlight)
     else:
         chart = buildup_map(y, card_iso, n)
-        badge = f"Bubble area: major arms received {y - 9}–{y} (same scale for all years)"
+        badge = f"Bubble area: major arms received {window(y)} (same scale for all years)"
     side = None
     if card_iso is None and not BIG:
         side = delivery_top(y) if mode == "Arms flows" else regime_bars(y) if mode == "Regimes" else buildup_top(y, n)
@@ -1279,7 +1289,7 @@ def draw_map_card():
         else:
             b = nd.buildup_rows()
             riv = river("riv_bld", {**{REG_LABELS[i]: b[i] for i in range(4)}, "No regime data": b[4]}, y,
-                        f"{y} · {fmt(b.loc[y].sum())} million TIV received {y - 9}–{y}")
+                        f"{y} · {fmt(b.loc[y].sum())} million TIV received {window(y)}")
             riv_key = "riv_bld"
         prepared = trends(y)
 
@@ -1359,12 +1369,12 @@ def draw_map_card():
                     st.vega_lite_chart(side, key="reg_bars", width="stretch",
                                     alt="Bars of the number of countries per regime type in the year")
                 else:
-                    side_header(f"Largest build-ups, {y - 9}–{y}", "Million TIV received in 10 years")
+                    side_header(f"Largest build-ups, {window(y)}", "Million TIV received in 10 years")
                     v = nd.arms_rolling_hosted().loc[y]
                     top = v[v > 0].nlargest(10)
                     ss["_wm_bld_top"] = list(top.index)
                     if top.empty:
-                        st.info(f"No major arms received in {y - 9}–{y}.", icon=":material/info:")
+                        st.info(f"No major arms received in {window(y)}.", icon=":material/info:")
                     else:
                         st.vega_lite_chart(side, key="bld_top_chart", on_select=buildup_row_clicked,
                                         selection_mode="bld_row", width="stretch",
@@ -1399,13 +1409,13 @@ def numbers(y):
         v = nd.arms_rolling_hosted().loc[y]
         top = v[v > 0].nlargest(40)
         if top.empty:
-            st.info(f"No major arms received in {y - 9}–{y}.", icon=":material/info:")
+            st.info(f"No major arms received in {window(y)}.", icon=":material/info:")
             return
         reg = nd.regime_grid().loc[y]
         st.dataframe(pd.DataFrame({"#": range(1, len(top) + 1), "Country": [NAMES.get(i, i) for i in top.index],
                                    f"Regime in {y}": [REG_LABELS[int(reg[i])] if pd.notna(reg.get(i)) else "No data" for i in top.index],
-                                   f"Million TIV {y - 9}–{y}": top.values}), hide_index=True, height=280,
-                     column_config={f"Million TIV {y - 9}–{y}": st.column_config.NumberColumn(format="%,.0f")})
+                                   f"Million TIV {window(y)}": top.values}), hide_index=True, height=280,
+                     column_config={f"Million TIV {window(y)}": st.column_config.NumberColumn(format="%,.0f")})
     else:
         rc = regime_counts().loc[y]
         tot = rc.sum()

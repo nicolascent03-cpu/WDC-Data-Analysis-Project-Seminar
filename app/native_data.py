@@ -31,6 +31,10 @@ SUPPLIER_ISO = {"United States": "USA", "Soviet Union": "RUS", "Russia": "RUS", 
                 "Viet Nam": "VNM", "South Vietnam": "VNM", "Bosnia-Herzegovina": "BIH", "DR Congo": "COD",
                 "North Yemen": "YEM", "South Yemen": "YEM", "Cote d'Ivoire": "CIV"}
 HISTORICAL = {"DDR": "DEU", "VDR": "VNM", "YMD": "YEM"}  # drawn at today's country
+# map shapes of places without V-Dem data (so not in the panel): their names for the map tooltips
+NO_DATA_NAMES = {"ESH": "Western Sahara", "BHS": "Bahamas", "FLK": "Falkland Islands", "GRL": "Greenland",
+                 "ATF": "French Southern Territories", "BLZ": "Belize", "PRI": "Puerto Rico", "NCL": "New Caledonia",
+                 "BRN": "Brunei", "_NCyprus": "Northern Cyprus"}
 
 
 @st.cache_data
@@ -140,7 +144,8 @@ def country_geojson():
 def load_flows():
     """Deliveries per year with every supplier: recipient iso3, supplier (SIPRI name and iso3), year, TIV.
     From data/clean/sipri_flows.csv, written by notebook 08 (Part C) from the SIPRI trade register with the same
-    cleaning as notebook 04, so its totals match the panel's arms imports."""
+    cleaning as notebook 04. Its totals per recipient-year are close to the panel's arms imports but not always equal
+    (232 country-years differ, about 1,080 TIV in all)."""
     f = pd.read_csv(CLEAN / "sipri_flows.csv")
     return f.rename(columns={"iso3": "recipient_iso3"})[["recipient_iso3", "supplier", "year", "tiv", "supplier_iso3"]]
 

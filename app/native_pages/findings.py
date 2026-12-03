@@ -347,8 +347,8 @@ def q1_card():
             return
         v, is_clear = es_window()
         if es_src == "real" and v is not None:
-            takeaway(f"No gap before the onset. Afterwards democracy slowly falls behind: {v} "
-                     f"6 to 9 years later{' (clear in every one of these years)' if is_clear else ''}.")
+            takeaway(f"No gap before the onset. Afterwards democracy slowly falls behind: 6 to 9 years later the "
+                     f"estimates are {v}{', each one clear' if is_clear else ''}.")
         st.markdown(legend_line([(nr.ES_NAME["all"], nr.ES_COL["all"], "■"), ("Band: 95% confidence interval", "#5a5955", "■")]))
         chart = es_chart(["all"])
         if chart is None:

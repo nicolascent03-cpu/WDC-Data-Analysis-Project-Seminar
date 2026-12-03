@@ -1,7 +1,8 @@
 """Numbers for the chord ring and the country cards, as plain JSON (lists and dicts of str/float).
 
 Source: native_data.load_flows() (every SIPRI supplier per recipient-year) and
-native_data.load_panel() (regime label and total imports, which equal the sum of the flows per recipient-year).
+native_data.load_panel() (regime label). Import totals are sums of the flows, so a card's suppliers add up to its
+total; the panel's arms_imports_tiv can differ slightly for some country-years.
 """
 
 import pandas as pd
@@ -121,9 +122,7 @@ def _card(key, y):
         x["color"] = exp_col
     row = p[(p["iso3"] == iso) & (p["year"] == y)] if iso else p.iloc[0:0]
     regime = str(row["regime_label"].iloc[0]).capitalize() if len(row) and pd.notna(row["regime_label"].iloc[0]) else "No V-Dem regime data"
-    if len(row) and pd.notna(row["arms_imports_tiv"].iloc[0]):
-        im["total"] = round(float(row["arms_imports_tiv"].iloc[0]), 2)
-        im["other"] = round(max(0.0, im["total"] - sum(x["v"] for x in im["top"])), 2)
+    # the total stays the sum of the flows, so it matches the suppliers listed (panel.csv can differ slightly)
     main = None  # the card's "main supplier of 5 years" is left out: no table of ours has it
     world = float(f.loc[f["year"] == y, "tiv"].sum())
     return {"key": key, "name": name, "year": int(y), "regime": regime, "imp": im, "exp": ex,

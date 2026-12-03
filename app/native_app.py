@@ -9,11 +9,27 @@ its country card, and the regimes map with striped conflict countries.
 The earlier HTML version of the website still runs as app/adc_app.py.
 """
 
+import importlib
+import os
+import sys
+import time
 from pathlib import Path
 
 import streamlit as st
 
 import native_data as nd
+
+# Streamlit Cloud runs a new commit without restarting the server: the pages are read again, but helper modules
+# imported before stay as they were, so a page could call a function its helper did not have yet (AttributeError
+# after a push). Each run, a helper whose file is newer than when it was loaded is loaded again.
+for _name in ("site_page", "native_data", "native_results", "native_yearbar", "native_components.chord.data"):
+    _mod = sys.modules.get(_name)
+    if _mod is None or not getattr(_mod, "__file__", None):
+        continue
+    if os.path.getmtime(_mod.__file__) > getattr(_mod, "_adc_loaded_at", 0):
+        # a module seen for the first time may have been loaded by an older commit, so it is loaded again too
+        _mod = importlib.reload(_mod)
+        _mod._adc_loaded_at = time.time()
 
 ASSETS = Path(__file__).parent / "native_assets"
 COMPARE = "native_pages/compare.py"

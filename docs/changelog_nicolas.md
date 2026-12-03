@@ -22,6 +22,7 @@ the Streamlit app.
   - the main-supplier tint of the Arms flows map and in the chord cards (task 7).
 - **Removed:** the chart "Countries that received major arms in 10 years" (no table of ours), and the average −0.022 on Findings, question 1. The card now shows the yearly estimates of `reg_eventstudy.csv` for years 6 to 9 as they are (−0.018 to −0.024).
 - **Build-up:** with task 4, East Germany after 1990 and South Vietnam after 1975 no longer count in the 10-year totals (they have no rows in the panel then), so a few years in 1976–1999 are lower than before.
+- **Fix after the push:** Streamlit Cloud kept the old `native_data.py` in memory, so the World map crashed (AttributeError). The app now loads a helper module again whenever its file changed.
 - **Still done in the app:** only small steps on the selected year or countries (filter, sort, add up one year's rows for a tooltip, card or chart).
 
 **Why:** "build everything that the website only relies on our data, remove everything else besides really small stuff"

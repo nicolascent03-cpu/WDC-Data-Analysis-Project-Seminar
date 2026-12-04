@@ -171,6 +171,7 @@ speed = ss["cc_speed"] if ss.get("cc_speed") in SPEEDS else "1×"
 
 sel = [i for i in (ss.get("countries") or []) if i in NAMES]
 if not sel:
+    ss["playing"] = False  # nothing to play; also stops the Play timer of the page fragment
     st.title("Countries & compare")
     st.info("Choose at least one country in the sidebar, or pick a preset group.", icon=":material/arrow_back:")
     st.stop()
@@ -1223,6 +1224,10 @@ def year_table(isos, a, b):
 @st.fragment(run_every=SPEEDS[speed] if ss["playing"] else None)
 def body():
     if ss.pop("cc_full_rerun", False):  # Play, Pause or the speed changed: the fragment's timer is set on a full run
+        st.rerun(scope="app")
+    # the countries changed while playing (e.g. all removed): a Play step would still draw the old selection, into a
+    # page whose year bar is gone (StreamlitInvalidLayoutContextError), so the whole page runs again instead
+    if [i for i in (ss.get("countries") or []) if i in NAMES] != sel:
         st.rerun(scope="app")
     a, b = period_bounds()
     if ss["playing"]:

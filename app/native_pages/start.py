@@ -1,4 +1,4 @@
-"""Start page: the hero with its three entry points, a preview map of the latest year and the three ways to explore.
+"""Start page: the hero with its three entry points, and a preview map of the latest year.
 
 Same content as the Start page of trash/app/site/adc.html. The preview map is an Altair geoshape map (Equal Earth, as the
 HTML version); a click on a country opens the World map at that year with the country's card.
@@ -91,27 +91,15 @@ def preview_map(y):
              .add_params(sel).project("equalEarth", fit=FRAME)
              .properties(height=250)
              .configure_view(stroke=None)
-             .configure(background="transparent", font="IBM Plex Sans, sans-serif"))
+             .configure(background="transparent", font="IBM Plex Sans, sans-serif").configure_mark(tooltip=False))
     return chart
 
-
-# ------------------------------------------------------------------ what this website is (and is not)
-with st.container(border=True):
-    note, link = st.columns([5, 1], gap="medium", vertical_alignment="center")
-    note.markdown(":primary[:material/science:] **This website shows our project, it is not the project itself.** "
-                  "The research happens in our notebooks 01 to 09: cleaning and merging V-Dem, UCDP and SIPRI, and "
-                  "running the regressions. The website only reads the tables those notebooks save in `data/clean/` "
-                  "and turns them into maps and charts. It does not calculate any results of its own.")
-    with link.container(horizontal=True, horizontal_alignment="right"):
-        if st.button("How the numbers are built", icon=":material/arrow_forward:", type="tertiary", key="start_about"):
-            st.switch_page("native_pages/about.py")
-st.space("small")
 
 # ------------------------------------------------------------------ hero
 left, right = st.columns([1, 1.1], gap="large", vertical_alignment="center")
 with left:
     st.markdown(":primary[:small[**SEMINAR PROJECT · 1950 TO 2025**]]")
-    st.title("Arms, :primary[Democracy] and Conflict", anchor=False)
+    st.title("Arms, Democracy and Conflict", anchor=False)
     st.markdown("What happens to democracy during and after armed conflict, and does it look different in countries "
                 "that import many weapons? Explore regimes, wars and arms deliveries from 1950 to 2025.")
     with st.container(horizontal=True):
@@ -150,22 +138,14 @@ with right:
             col.metric(label, n, label_visibility="collapsed")  # number first, its label below (as in the HTML)
             col.caption(label)
 
-# ------------------------------------------------------------------ three ways to explore
 st.space("medium")
-st.subheader("Three ways to explore", anchor=False)
-STEPS = [
-    ("1", "World map", "Pick any year from 1950 to 2025 and see which countries were democracies, autocracies or at war. "
-     "Press play to watch the years go by.", "Open the map", WORLD_MAP),
-    ("2", "One country over time", "Follow one country: regime, democracy index, armed conflicts and arms imports on one "
-     "shared year axis.", "Open a timeline", COMPARE),
-    ("3", "Compare countries", "Put several countries, or a whole group like the EU or Latin America, side by side.",
-     "Start comparing", COMPARE),
-]
-for col, (num, title, text, go_label, page) in zip(st.columns(3), STEPS):
-    with col.container(border=True, height="stretch"):
-        st.markdown(f":primary-badge[{num}]")
-        st.markdown(f"#### {title}")
-        st.markdown(f":gray[{text}]")
-        st.space("stretch")  # the links of the three cards line up at the bottom
-        if st.button(go_label, icon=":material/arrow_forward:", key=f"step_{num}", type="tertiary"):
-            st.switch_page(page)
+# ------------------------------------------------------------------ what this website is (and is not)
+with st.container(border=True):
+    note, link = st.columns([4, 1], gap="medium", vertical_alignment="center")
+    note.markdown(":primary[:material/science:] **This website shows our project, it is not the project itself.** "
+                  "The research happens in our notebooks 01 to 09: cleaning and merging V-Dem, UCDP and SIPRI, and "
+                  "running the regressions. The website only reads the tables those notebooks save in `data/clean/` "
+                  "and turns them into maps and charts. It does not calculate any results of its own.")
+    with link.container(horizontal=True, horizontal_alignment="right"):
+        if st.button("How the numbers are built", icon=":material/arrow_forward:", type="tertiary", key="start_about"):
+            st.switch_page("native_pages/about.py")

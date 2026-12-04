@@ -71,7 +71,7 @@ def ring(y):
     S.append({"id": "s:~", "name": "Other suppliers", "label": "Other", "color": nd.OTHER_COLOUR, "slot": NS, "other": True,
               "v": float(sv.get(len(top_sup), 0)), "share": share(sv.get(len(top_sup), 0)), "card": None,
               "note": ""})
-    R = [{"id": "r:" + r, "name": names.get(r, r), "slot": i, "color": MUTED,
+    R = [{"id": "r:" + r, "name": names.get(r, nd.NO_DATA_NAMES.get(r, r)), "slot": i, "color": MUTED,
           "v": float(rv.get(i, 0)), "share": share(rv.get(i, 0)), "card": "r:" + r} for i, r in enumerate(recs)]
     n_other_r = int(g.loc[r_idx == len(recs), "recipient_iso3"].nunique())
     R.append({"id": "r:~", "name": "Other recipients", "slot": NR, "color": OTHER_REC, "other": True,
@@ -105,6 +105,9 @@ def _card(key, y):
     if kind == "s":  # a supplier: exports by its SIPRI name, imports and regime at its map country
         isos = f.loc[f["supplier"] == ref, "supplier_iso3"].dropna()
         iso = nd.SUPPLIER_ISO.get(ref) or (isos.iloc[0] if len(isos) else None)
+        # the Soviet Union and Russia share one map country (RUS): each shows imports and regime only in its own years
+        if (ref == "Soviet Union" and y > 1991) or (ref == "Russia" and y <= 1991):
+            iso = None
         name = ref
         exp_rows = f[(f["year"] == y) & (f["supplier"] == ref)]
     else:            # a country: exports by everything SIPRI names at this iso3 (Soviet Union + Russia at RUS)
@@ -116,7 +119,7 @@ def _card(key, y):
     im = _part(imp)
     for x in im["top"]:
         x["color"] = nd.supplier_colour(x["name"])
-    ex = _part(exp, label=lambda r: names.get(r, r))
+    ex = _part(exp, label=lambda r: names.get(r, nd.NO_DATA_NAMES.get(r, r)))
     exp_col = nd.supplier_colour(exp_rows.groupby("supplier")["tiv"].sum().idxmax()) if len(exp_rows) else nd.OTHER_COLOUR
     for x in ex["top"]:
         x["color"] = exp_col
@@ -135,6 +138,6 @@ def cards(y, pinned=None):
     """Cards of every named country in the year's ring, plus the pinned one, keyed by card key."""
     r = ring(y)
     keys = [x["card"] for x in r["S"] + r["R"] if x["card"]]
-    if pinned and pinned not in keys:
+    if pinned and ":" in pinned and pinned not in keys:  # a card key is "r:ISO3" or "s:Supplier"
         keys.append(pinned)
     return {k: _card(k, y) for k in keys}

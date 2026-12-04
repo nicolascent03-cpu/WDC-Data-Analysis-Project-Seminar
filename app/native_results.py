@@ -110,7 +110,10 @@ def a1_points(res, term):
 def sgn(v, d=3):
     if v is None or pd.isna(v):
         return "–"
-    return ("+" if v > 0 else "−" if v < 0 else "") + f"{abs(v):.{d}f}"
+    text = f"{abs(v):.{d}f}"
+    if float(text) == 0:  # rounds to zero: no sign, so a tiny value does not read "+0.000"
+        return text
+    return ("+" if v > 0 else "−") + text
 
 
 def layout(fig, height, **kw):
@@ -241,7 +244,7 @@ def a1_chart(d, height=260):
                  alt.Tooltip("More:N", title=A1_MORE), alt.Tooltip("Diff:N", title="Difference per sd (b2)"),
                  alt.Tooltip("N:N", title="n")])
     return (alt.layer(zero, band, line, dots, hit).properties(height=height, padding={"left": 4, "right": 8, "top": 4, "bottom": 4})
-            .configure_view(stroke=None).configure(background="transparent", font="IBM Plex Sans, sans-serif")
+            .configure_view(stroke=None).configure(background="transparent", font="IBM Plex Sans, sans-serif").configure_mark(tooltip=False)
             .configure_axis(gridColor=LINE, domainColor=LINE, tickColor=LINE, labelColor=MUTED, titleColor=MUTED,
                             titleFontWeight="normal", labelFontSize=7.7, titleFontSize=8.4)
             .configure_legend(labelColor=INK2, labelFontSize=8.4))

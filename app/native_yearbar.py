@@ -57,7 +57,7 @@ def _spec():
             .add_params(hover, pick))
     chart = (alt.layer(whole, period, done, decades, hover_rule, cols, thumb, hover_year)
              .properties(height=H, padding={"left": 8, "right": 8, "top": 0, "bottom": 0})
-             .configure_view(stroke=None).configure(background="transparent", font=FONT))
+             .configure_view(stroke=None).configure(background="transparent", font=FONT).configure_mark(tooltip=False))
     return chart.to_dict()
 
 

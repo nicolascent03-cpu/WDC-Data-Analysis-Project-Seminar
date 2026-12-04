@@ -34,7 +34,10 @@ HISTORICAL = {"DDR": "DEU", "VDR": "VNM", "YMD": "YEM"}  # drawn at today's coun
 # map shapes of places without V-Dem data (so not in the panel): their names for the map tooltips
 NO_DATA_NAMES = {"ESH": "Western Sahara", "BHS": "Bahamas", "FLK": "Falkland Islands", "GRL": "Greenland",
                  "ATF": "French Southern Territories", "BLZ": "Belize", "PRI": "Puerto Rico", "NCL": "New Caledonia",
-                 "BRN": "Brunei", "_NCyprus": "Northern Cyprus"}
+                 "BRN": "Brunei", "_NCyprus": "Northern Cyprus",
+                 # small SIPRI recipients that are not in the panel and have no shape on the map
+                 "ATG": "Antigua and Barbuda", "GRD": "Grenada", "KNA": "Saint Kitts and Nevis",
+                 "VCT": "Saint Vincent and the Grenadines"}
 
 
 @st.cache_data

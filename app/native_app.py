@@ -73,6 +73,13 @@ pages = st.navigation([
     st.Page("native_pages/about.py", title="About the data", icon=":material/info:"),
 ], position="sidebar", expanded=True)
 
+# a page change through the menu stops Play (as the pages' own buttons already do): otherwise the next page arrived
+# already playing, one year further on
+if st.session_state.get("_page") != pages.url_path:
+    if "_page" in st.session_state:
+        st.session_state["playing"] = False
+    st.session_state["_page"] = pages.url_path
+
 if st.session_state.pop("_g_go", False):
     st.switch_page(COMPARE)
 # the search box of the HTML top bar, under the page menu (Countries & compare and the World map have their own)

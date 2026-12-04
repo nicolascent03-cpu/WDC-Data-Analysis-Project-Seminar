@@ -11,6 +11,19 @@ the Streamlit app.
 
 ---
 
+## 2026-12-04 · Before the presentation: second full test (15 agents) and fixes
+
+**What changed:** fifteen test runs checked the website again (every page, mode, year, country, group, button, Play during changes, a real browser, random clicking). None found a crash through normal use. Fixed from what they found:
+- **No raw tooltips:** layers without their own tooltip (e.g. the shaded rows behind the conflict bars) showed "x0 / row / x1". Streamlit's default tooltip is now off in every chart; the real tooltips stay.
+- **Play:** removing all countries while Play ran crashed Compare (fixed earlier as "fix"); changing page through the menu now stops Play instead of arriving on a page that is already playing; the World map keeps the year in range while playing.
+- **"no data" instead of 0.00** in the Compare hover boxes for years without data.
+- **Start:** title all white; the note that the website only shows the project moved below the hero; "Three ways to explore" removed.
+- **No "copy link" anchors** on the step titles, the Findings answer numbers and the big year of the year bars.
+- **Text and labels:** About FAQ (deliveries "25, 60 or all", where the number tables are, years 6 to 9 of the event study, historical states), search text no longer formatted, Findings "0.000" instead of "+0.000" and a missing word, group names without a doubled count, "1 followed country", "1 delivery", names instead of codes for Brunei and other small recipients, Soviet Union and Russia cards each only for their own years.
+- **World map:** the imports bars no longer overlap.
+
+**Why:** "before you commit, check everything with 15 agents, the presentation is today and we cant have anything break"
+
 ## 2026-12-03 · Start page: the website is a view of the project
 
 **What changed:** a framed note at the very top of Start says that the website only shows our project: the research (cleaning, merging, regressions) is in notebooks 01 to 09, and the website reads their tables in `data/clean/` without calculating results of its own, with a link to "How the numbers are built". About now says notebooks 01 to 09 (was 01 to 08).

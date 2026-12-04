@@ -67,7 +67,7 @@ def signed(d):
 def finish(chart, height):
     """Transparent, IBM Plex, no frame: the look of the Altair charts of the other pages."""
     return (chart.properties(height=height).configure_view(stroke=None)
-            .configure(background="transparent", font=FONT)
+            .configure(background="transparent", font=FONT).configure_mark(tooltip=False)
             .configure_axis(labelColor=nr.MUTED, titleColor=nr.MUTED, titleFontWeight="normal", labelFontSize=7.7,
                             titleFontSize=7.7, domain=False, ticks=False, gridColor=nr.LINE, labelFont=MONO))
 
@@ -287,7 +287,7 @@ def clear(r):
 def answer_card(col, question, value, label, is_clear, ci=None):
     with col.container(border=True, height="stretch"):
         st.markdown(f":gray[{question}]")
-        st.markdown(f"## {value}")
+        st.header(value, anchor=False)  # no "copy link" anchor, which a Markdown heading gets
         st.caption(label + (f" · 95% CI {ci}" if ci else ""))
         if value != "–":
             st.badge("clear" if is_clear else "not clearly different from zero",
@@ -312,7 +312,7 @@ def summary():
         st.caption(f"{N_ONSETS} conflict onsets · {int(a1k1['n_countries'])} countries · 1950 to 2025 · democracy index "
                    f"from 0 to 1 · regressions on {int(a1k1['n_obs']):,} of {len(nd.load_panel()):,} country-years",
                    help=f"The panel has {len(nd.load_panel()):,} country-years. The regressions use {int(a1k1['n_obs']):,} "
-                        "one year after onset and fewer for later years, because each country's first 5 years have no "
+                        "country-years one year after onset and fewer for later years, because each country's first 5 years have no "
                         "5-year arms history yet and its last years have no later democracy value.")
 
 

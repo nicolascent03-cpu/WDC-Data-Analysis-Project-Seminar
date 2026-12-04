@@ -121,8 +121,8 @@ TERMS = [
      "The world map projection used here. It shows every country's area in true proportion.",
      "Šavrič, Patterson & Jenny (2018)", "Unlike the Mercator map, Africa and South America are not shrunk next to Europe."),
     ("Historical states", "Map and data",
-     "States that no longer exist are drawn at today's borders, under a successor's code.", "V-Dem codes",
-     "Soviet Union at Russia, Czechoslovakia at Czechia (its SIPRI arms imports are left out, see About the data), "
+     "States that no longer exist are drawn at today's borders, at the shape of today's country.", "V-Dem codes",
+     "Soviet Union at Russia, Czechoslovakia at Czechia (its SIPRI arms imports are left out, see Caveats), "
      "Yugoslavia at Serbia, East Germany at Germany, South Yemen at Yemen, South Vietnam at Vietnam."),
 ]
 
@@ -185,7 +185,7 @@ FAQ = [
      ["Denser stripes mean a war (1,000+ battle-related deaths)."],
      ["world_map"], ["Armed conflict"]),
     ("map", "Why does the arms-flows map show only some deliveries?",
-     "To stay readable, it draws only the year's largest 25 (or 60) deliveries.",
+     "To stay readable, it draws the year's largest 25 deliveries by default; you can switch to 60 or all of them.",
      ["The badge shows how much of the year's TIV those cover.",
       "The chord ring, tables and totals use **all** deliveries."],
      ["world_map"], []),
@@ -203,9 +203,10 @@ FAQ = [
       "The year line and Play at the bottom move all charts together: hover the line to see a year, click to jump there."],
      ["compare"], []),
     ("use", "Can I see the exact numbers?",
-     "Yes: most charts have a 'Show the numbers' table.",
+     "Yes: the World map has a 'Show the numbers' table under the map, Countries & compare a 'Year-by-year table', "
+     "and Findings a 'Numbers' tab under Details.",
      ["Every table can be searched and downloaded from its toolbar."],
-     ["findings", "compare"], []),
+     ["world_map", "findings", "compare"], []),
 
     # ---------------------------------------------------------------- what results mean
     ("limits", "What does the Findings page show?",
@@ -233,7 +234,7 @@ FAQ = [
     ("limits", "How do I read the event-study chart?",
      "Each dot is how far democracy in onset countries is from the controls, that many years from the onset.",
      ["Left of 'Conflict starts' it should be near zero (no pre-trend), and it is.",
-      "Right of it, the line drifts below zero; from year 6 the band no longer reaches zero."],
+      "Right of it, the line drifts below zero; from year 6 to 9 the band no longer reaches zero."],
      ["findings"], ["Event study"]),
     ("limits", "Do arms imports cause democracy to decline?",
      "The site cannot tell: it shows what happened at the same time.",
@@ -356,7 +357,7 @@ def regime_scale():
     text = alt.Chart(d).mark_text(color="#f0efec", fontSize=7.7, fontWeight=500).encode(
         alt.X("mid:Q", scale=alt.Scale(domain=[0, total], nice=False), axis=None), text="label:N")
     return (alt.layer(bars, text).properties(height=30)
-            .configure_view(stroke=None).configure(background="transparent", font="IBM Plex Sans, sans-serif"))
+            .configure_view(stroke=None).configure(background="transparent", font="IBM Plex Sans, sans-serif").configure_mark(tooltip=False))
 
 
 # ------------------------------------------------------------------ page
@@ -391,7 +392,7 @@ with t_about:
                 "- UCDP conflicts with several locations: one row per country.\n"
                 "- SIPRI deliveries summed per country and year; non-state recipients removed.\n"
                 "- Years without a delivery count as 0, years without a UCDP conflict as no conflict.\n"
-                "- Arms flows on the World map: only the largest deliveries of each year are drawn.")
+                "- Arms flows on the World map: by default only the 25 largest deliveries of each year are drawn.")
     with c_right:
         with st.container(border=True, height="stretch"):
             st.subheader("Caveats", anchor=False)
@@ -432,7 +433,7 @@ with t_gloss:
             faq_hits = [f for f in FAQ if q in faq_text(f)]
             with st.container(horizontal=True, vertical_alignment="center"):
                 st.caption(f"{len(hits)} term{'' if len(hits) == 1 else 's'} and {len(faq_hits)} "
-                           f"question{'' if len(faq_hits) == 1 else 's'} match “{query}”.", width="content")
+                           f"question{'' if len(faq_hits) == 1 else 's'} match your search.", width="content")
                 st.button("Clear search", icon=":material/close:", type="tertiary", on_click=look_up, args=("",))
             if not hits and not faq_hits:
                 st.info("Nothing matches. Try a shorter word.", icon=":material/search_off:")

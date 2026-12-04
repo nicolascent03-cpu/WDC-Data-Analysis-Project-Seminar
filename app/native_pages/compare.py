@@ -159,7 +159,7 @@ with st.sidebar:
     st.multiselect("Countries", ALL_ISO, format_func=NAMES.get, key="countries", bind="query-params",
                    placeholder="Add a country…", on_change=countries_changed)
     st.selectbox("Preset groups", list(GROUPS), index=None, key="cc_group", on_change=group_chosen,
-                 placeholder="Choose a group…", format_func=lambda g: f"{g} ({len(GROUPS[g])})",
+                 placeholder="Choose a group…", format_func=lambda g: g if g.endswith(")") else f"{g} ({len(GROUPS[g])})",
                  help="Replaces the list above with the members of the group.")
     st.button("Clear comparison", icon=":material/close:", on_click=clear_comparison, width="stretch",
               disabled=len(ss.get("countries") or []) < 2, help="Keep only the first country.")
@@ -235,7 +235,7 @@ def vl_finish(chart, timeline=False, right_axis=False):
     pad_r = 4 if right_axis or not timeline else AX_R + 4
     chart = chart.properties(padding={"left": 8, "right": pad_r, "top": 4, "bottom": 4})
     # configure() first: it replaces the whole config, so every configure_* call has to come after it
-    chart = chart.configure(background="transparent", font=FONT + ", sans-serif").configure_view(stroke=None)
+    chart = chart.configure(background="transparent", font=FONT + ", sans-serif").configure_mark(tooltip=False).configure_view(stroke=None)
     if timeline:
         chart = (chart.configure_axisLeft(minExtent=AX_L, maxExtent=AX_L, labelLimit=AX_L - 14)
                  .configure_axisRight(minExtent=AX_R, maxExtent=AX_R))
@@ -501,7 +501,7 @@ def sc_path_layers(x, yy, colour, dash=None, width=2.2):
 
 def sc_finish(layers):
     return (alt.layer(*layers).properties(height=SC_H)
-            .configure(background="transparent", font=FONT + ", sans-serif").configure_view(stroke=None))
+            .configure(background="transparent", font=FONT + ", sans-serif").configure_mark(tooltip=False).configure_view(stroke=None))
 
 
 @st.cache_resource
@@ -894,6 +894,9 @@ def lines_data(isos, a, b, follow, value):
     d["op"] = np.where(d["on"], 1.0, .22)
     wide = d.pivot_table(index="year", columns="iso3", values=value, dropna=False).reindex(columns=list(isos))
     wide.columns = [f"c{k}" for k in range(len(isos))]
+    # the hover texts as strings: a missing year would otherwise show as 0.00 (Vega formats an empty value as 0)
+    for k in range(len(isos)):
+        wide[f"t{k}"] = ["no data" if pd.isna(v) else f"{v:.2f}" for v in wide[f"c{k}"]]
     wide = wide.reset_index()
     wide = wide.assign(h0=wide["year"] - .5, h1=wide["year"] + .5)
     return d, wide
@@ -929,7 +932,7 @@ def lines_chart(isos, a, b, follow, value, y_title, height, y_dom, y_vals, style
         layers.append(alt.Chart(d[d["alone"].astype(bool)]).mark_point(filled=True, size=22).encode(x=x, y=yy, color=colour, opacity=op))
     if len(isos) <= 12:  # hover a year: all countries' values
         tt = [alt.Tooltip("year:Q", title="Year", format="d")] + [
-            alt.Tooltip(f"c{k}:Q", title=NAMES[iso], format=".2f") for k, iso in enumerate(isos) if iso in have]
+            alt.Tooltip(f"t{k}:N", title=NAMES[iso]) for k, iso in enumerate(isos) if iso in have]
         layers.append(alt.Chart(wide).mark_rect(opacity=0).encode(yr_x("h0", a, b, pad=0), x2="h1:Q", tooltip=tt))
     layers.append(year_rule())
     return vl_finish(alt.layer(*layers).properties(height=height), timeline=True)
@@ -1062,7 +1065,9 @@ def sup_dem_chart(isos, a, b, follow, style_):
     width = alt.StrokeWidth("Series:N", scale=alt.Scale(domain=list(series), range=[2, 1.4]), legend=None)
     x = yr_x("year", a, b, pad=0)
     yy = alt.Y("v:Q", scale=alt.Scale(domain=[0, 1.02], nice=False), axis=alt.Axis(values=[0, .5, 1], **left_title("Supplier democracy")))
-    t = t.assign(h0=t["year"] - .5, h1=t["year"] + .5)
+    t = t.assign(h0=t["year"] - .5, h1=t["year"] + .5,  # hover texts as strings: a missing year would show as 0.00
+                 sup_txt=["no data" if pd.isna(v) else f"{v:.2f}" for v in t["sup_dem"]],
+                 share_txt=["no data" if pd.isna(v) else f"{v:.0%}" for v in t["share_dem"]])
     layers = [
         alt.Chart(long).mark_line(invalid="break-paths-filter-domains").encode(x=x, y=yy, color=colour, strokeDash=dash, strokeWidth=width),
         alt.Chart(t[t["alone"].astype(bool)]).mark_point(filled=True, size=22, color=COL[iso]).encode(
@@ -1070,8 +1075,8 @@ def sup_dem_chart(isos, a, b, follow, style_):
                          axis=alt.Axis(values=[0, .5, 1], **left_title("Supplier democracy")))),
         alt.Chart(t).mark_rect(opacity=0).encode(
             yr_x("h0", a, b, pad=0), x2="h1:Q",
-            tooltip=[alt.Tooltip("year:Q", title="Year", format="d"), alt.Tooltip("sup_dem:Q", title="Supplier democracy", format=".2f"),
-                     alt.Tooltip("share_dem:Q", title="Share from democracies", format=".0%")]),
+            tooltip=[alt.Tooltip("year:Q", title="Year", format="d"), alt.Tooltip("sup_txt:N", title="Supplier democracy"),
+                     alt.Tooltip("share_txt:N", title="Share from democracies")]),
         year_rule(1.2),
     ]
     return vl_finish(alt.layer(*layers).properties(height=SUPDEM_H), timeline=True), missing, demo
@@ -1257,7 +1262,7 @@ def body():
         # mono digits, then "Period" and its buttons
         st.caption("Year", width="content")
         year_line("cc_year_line", y, a, b, year_picked)
-        st.markdown(f"### {y}", width="content")
+        st.subheader(str(y), anchor=False, width="content")  # no "copy link" anchor
         st.space(PERIOD_SPACE)  # where the period buttons were: left empty, so the year line keeps its width
 
     # loading bar for big selections (not while playing, where it would flicker every year)
@@ -1512,7 +1517,7 @@ def body():
             with map_col:
                 n = 80
                 st.pydeck_chart(flows_deck(f.head(n), cmap), height=420, key="cc_flows")
-                st.badge(f"Largest {n} of {len(f)} deliveries drawn" if len(f) > n else f"{len(f)} deliveries drawn", color="gray")
+                st.badge(f"Largest {n} of {len(f)} deliveries drawn" if len(f) > n else f"{len(f)} deliver{'y' if len(f) == 1 else 'ies'} drawn", color="gray")
             with sk_col:
                 spec = dict(spec_of(sankey_spec()))
                 spec["datasets"] = {**spec.get("datasets", {}), **swapped("cc_sankey", sankey_datasets(isos, y, a, b))}
@@ -1536,7 +1541,8 @@ def body():
         follow = scatter_card()
         rows_isos = isos if len(isos) <= ROWS_MAX else (follow or tuple(largest_importers(isos, a, b, 6)))
         rows_note = ("" if rows_isos == isos else
-                     (f" Showing the {len(rows_isos)} followed countries of {len(isos)}; add more under Follow above."
+                     (f" Showing the {len(rows_isos)} followed countr{'y' if len(rows_isos) == 1 else 'ies'} of {len(isos)}; "
+                       "add more under Follow above."
                       if follow else f" Showing the {len(rows_isos)} largest arms importers of {len(isos)}; pick "
                                      "countries under Follow above to show others."))
         loaded(.35, "democracy, conflict and arms per country")

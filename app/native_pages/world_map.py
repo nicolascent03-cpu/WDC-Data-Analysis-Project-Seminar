@@ -82,7 +82,8 @@ def period():
 
 def clamp_year():
     p0, p1 = period()
-    ss["year"] = min(max(ss["year"], p0), p1)
+    # while playing, one year before the start is allowed: Play from the end sets it, and the next step shows p0
+    ss["year"] = min(max(ss["year"], p0 - 1 if ss.get("playing") else p0), p1)
 
 
 def window(y):
@@ -138,8 +139,7 @@ ss.setdefault("wm_mode", "Regimes")
 ss.setdefault("wm_speed", "1×")
 ss.setdefault("wm_stripes", True)
 ss.setdefault("wm_topn", 25)
-if not ss["playing"]:
-    clamp_year()
+clamp_year()
 mode = ss["wm_mode"] if ss.get("wm_mode") in MODES else "Regimes"
 # full size: the map fills the window (zoom on), side panels and the sections below are left out, and the year bar
 # stays at the bottom. Streamlit's own fullscreen view covers the year bar, so this is the way to play a big map.
@@ -253,7 +253,7 @@ def sized(key, data):
 def alt_finish(chart, height):
     """The look of the Altair charts of this page (as the scatter of Countries & compare): transparent, IBM Plex, no frame."""
     return (chart.properties(height=height).configure_view(stroke=None)
-            .configure(background="transparent", font=FONT + ", sans-serif")
+            .configure(background="transparent", font=FONT + ", sans-serif").configure_mark(tooltip=False)
             .configure_axis(labelColor=MUTED, titleColor=MUTED, titleFontWeight="normal", labelFontSize=7.7, titleFontSize=7.7,
                             domainColor=LINE, tickColor=LINE, gridColor=LINE)
             .configure_legend(labelColor=INK2, labelFontSize=8.4, titleColor=MUTED))
@@ -516,7 +516,7 @@ def map_spec(colour, tooltip, legend_symbol, over, names, hovers):
     chart = alt.layer(land, dots, *over, outline).properties(datasets={k: [] for k in names})
     chart = chart.project(type="identity", fit=FRAME).resolve_scale(color="shared")
     spec = (chart.properties(height=MAP_H).configure_view(stroke=None)
-            .configure(background="transparent", font=FONT + ", sans-serif")
+            .configure(background="transparent", font=FONT + ", sans-serif").configure_mark(tooltip=False)
             .configure_legend(labelColor=INK2, labelFontSize=8.4, symbolType=legend_symbol)).to_dict()
     # the fixed geometry joins the spec only now: inside Altair objects it would be deep-copied on every Play step
     spec = use_static(spec, "wm_shapes", nd.static_url("wm_shapes", shape_features))
@@ -580,7 +580,7 @@ SUP_LABELS = SUP_ORDER[:-1] + ["Other suppliers"]
 def year_flows(y):
     """Every delivery of the year, largest first; `drawable` = supplier and recipient both have a point on the map."""
     f = flows[(flows["year"] == y) & (flows["tiv"] > 0)].copy()
-    f["recipient"] = f["recipient_iso3"].map(NAMES).fillna(f["recipient_iso3"])
+    f["recipient"] = f["recipient_iso3"].map(NAMES).fillna(f["recipient_iso3"].map(nd.NO_DATA_NAMES)).fillna(f["recipient_iso3"])
     f["drawable"] = (f["supplier_iso3"].isin(PX.index) & f["recipient_iso3"].isin(PX.index)
                      & (f["supplier_iso3"] != f["recipient_iso3"].replace(nd.HISTORICAL)))
     return f.sort_values("tiv", ascending=False).reset_index(drop=True)
@@ -1050,16 +1050,20 @@ def trend_spec(names, colours, mark, y_title, y_format):
     wide they covered the bars or were cut off, and a label reaching outside the plot made Vega squeeze the plot."""
     # a year and a half of room at both ends: the dot on 1950 or 2025 would otherwise stick out of the plot, and Vega
     # shrinks the plot to fit anything that does
-    x = alt.X("year:Q", scale=alt.Scale(domain=[Y0 - 1.5, Y1 + 1.5], nice=False, zero=False),
-              axis=alt.Axis(values=list(range(1950, 2030, 10)), format="d", grid=False, title=None, labelColor=MUTED))
+    xs = alt.Scale(domain=[Y0 - 1.5, Y1 + 1.5], nice=False, zero=False)
+    xa = alt.Axis(values=list(range(1950, 2030, 10)), format="d", grid=False, title=None, labelColor=MUTED)
+    x = alt.X("year:Q", scale=xs, axis=xa)
     colour = alt.Color("series:N", scale=alt.Scale(domain=names, range=colours), legend=None)
     yy = alt.Y("value:Q", axis=alt.Axis(title=y_title, tickCount=3, grid=True, domain=False, ticks=False,
                                        format=y_format), scale=alt.Scale(nice=True, zero=True))
     rows = alt.Chart(alt.NamedData("tr_rows"))
     # every mark clipped to the plot: Vega leaves clipped marks out when it fits the chart to its box, so a dot or a
     # line on the edge can never make the plot shrink by a pixel
-    body = (rows.mark_bar(opacity=.75, width={"band": .8}, clip=True) if mark == "bar"
-            else rows.mark_line(strokeWidth=1.8, interpolate="monotone", clip=True)).encode(x=x, y=yy, color=colour)
+    # bars from year - 0.4 to year + 0.4: a "band" width does nothing on a number axis, so they overlapped
+    body = (rows.transform_calculate(b0="datum.year - 0.4", b1="datum.year + 0.4")
+            .mark_bar(opacity=.75, clip=True).encode(x=alt.X("b0:Q", scale=xs, axis=xa), x2="b1:Q", y=yy, y2=alt.datum(0), color=colour)
+            if mark == "bar"
+            else rows.mark_line(strokeWidth=1.8, interpolate="monotone", clip=True).encode(x=x, y=yy, color=colour))
     now = alt.Chart(alt.NamedData("tr_now"))
     rule = now.transform_filter("datum.k == 0").mark_rule(color=INK, strokeWidth=1.5, clip=True).encode(x="year:Q")
     dots = now.mark_circle(size=40, opacity=1, stroke=SURF, strokeWidth=1, clip=True).encode(
@@ -1305,7 +1309,7 @@ def draw_map_card():
                 # large digits, then empty space where the period buttons were
                 st.caption("Year", width="content")
                 year_line("wm_year_line", y, p0, p1, set_year)
-                st.markdown(f"### {y}", width="content")
+                st.subheader(str(y), anchor=False, width="content")  # no "copy link" anchor
                 st.space(PERIOD_SPACE)  # where the period buttons were: left empty, so the year line keeps its width
 
     with st.container(border=True):
